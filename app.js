@@ -164,10 +164,29 @@ function enter(user) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLoad(); });
   setInterval(render, 60*60*1000); // los "faltan N días" cambian a medianoche
 }
+let signup = false;
+$('l-mode').addEventListener('click', () => {
+  signup = !signup; $('l-err').textContent = '';
+  $('l-pass2-l').hidden = !signup;
+  $('l-pass').autocomplete = signup ? 'new-password' : 'current-password';
+  $('l-btn').textContent = signup ? 'Crear cuenta' : 'Entrar';
+  $('l-mode').textContent = signup ? 'Ya tengo cuenta: entrar' : '¿Primera vez? Crear la cuenta de la casa';
+});
 $('f-login').addEventListener('submit', async e => {
   e.preventDefault();
-  $('l-btn').disabled = true; $('l-err').textContent = '';
-  const { data, error } = await sb.auth.signInWithPassword({email: $('l-email').value.trim(), password: $('l-pass').value});
+  const email = $('l-email').value.trim(), password = $('l-pass').value;
+  $('l-err').textContent = '';
+  if (!email || !password) { $('l-err').textContent = 'Escribe el correo y la clave.'; return; }
+  if (signup) {
+    if (password.length < 6) { $('l-err').textContent = 'La clave debe tener al menos 6 caracteres.'; return; }
+    if (password !== $('l-pass2').value) { $('l-err').textContent = 'Las claves no coinciden.'; return; }
+  }
+  $('l-btn').disabled = true;
+  if (signup) {
+    const r = await sb.auth.signUp({email, password});
+    if (r.error) { $('l-btn').disabled = false; $('l-err').textContent = /cerrado|Database error/i.test(r.error.message) ? 'Ya existe la cuenta de la casa. Pide el correo y la clave a quien administra la app.' : 'No se pudo crear: ' + r.error.message; return; }
+  }
+  const { data, error } = await sb.auth.signInWithPassword({email, password});
   $('l-btn').disabled = false;
   if (error) { $('l-err').textContent = 'No se pudo entrar: revisa el correo y la clave.'; return; }
   enter(data.user);

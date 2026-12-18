@@ -12,9 +12,10 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 - **iPhone (Safari, iOS 16.4 o más nuevo):** abre el enlace → Compartir → "Agregar a pantalla de inicio". Abre la app **desde ese ícono** para poder activar los avisos.
 - Dentro de la app: ⚙ → "Activar avisos" → "Enviar aviso de prueba".
 
-## Agregar a alguien de la familia
+## Cuentas
 
-Supabase → Authentication → Users → **Add user** → "Create new user". Ingresa su correo y una clave y marca **Auto Confirm User**. Después pásale el enlace de la app, su correo y su clave.
+- La primera cuenta (la de la casa) se crea desde la misma app con el botón "¿Primera vez? Crear la cuenta de la casa".
+- Después el registro queda cerrado. Para permitir otra cuenta personal, se agrega su correo a la tabla `allowed_emails` de Supabase y esa persona usa el mismo botón.
 
 ## Avisos
 
