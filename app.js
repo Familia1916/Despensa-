@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const DEF = [30, 7];
 const CACHE_KEY = 'despensa-cache-v1';
 
-let sb = null, me = null, home = null, sections = [], items = [], cur = 'all', loaded = false;
+let sb = null, me = null, home = null, lastAct = null, offline = false, sections = [], items = [], cur = 'all', loaded = false;
 let editing = null, editingSec = null, photoPath = null, photoFile = null;
 const urls = {};      // ruta de foto -> URL firmada
 const chain = {};     // cola de escrituras por producto
@@ -107,15 +107,35 @@ function render() {
 
 // ---------- datos ----------
 async function load() {
-  const [s, i] = await Promise.all([
+  const [s, i, h] = await Promise.all([
     sb.from('sections').select('*'),
-    sb.from('items').select('*')
+    sb.from('items').select('*'),
+    sb.from('households').select('last_activity').eq('id', home.id).maybeSingle()
   ]);
   if (s.error || i.error) throw (s.error || i.error);
+  lastAct = h?.data?.last_activity ? new Date(h.data.last_activity) : null;
+  offline = false;
   sections = s.data.map(fromSec); items = i.data.map(fromItem); loaded = true;
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({sections, items, at: Date.now()})); } catch (e) {}
-  $('note').textContent = 'Compartido con tu familia · se actualiza solo';
+  setNote();
   render(); signPhotos();
+}
+function ago(t) {
+  const m = (Date.now() - t) / 60000;
+  if (m < 1) return 'recién';
+  if (m < 60) return 'hace ' + Math.round(m) + ' min';
+  const h = Math.round(m / 60);
+  if (h < 24) return 'hace ' + h + (h === 1 ? ' hora' : ' horas');
+  const d = Math.round(m / 1440);
+  if (d === 1) return 'ayer';
+  if (d < 30) return 'hace ' + d + ' días';
+  const mo = Math.round(d / 30.4);
+  return 'hace ' + mo + (mo === 1 ? ' mes' : ' meses');
+}
+function setNote() {
+  if (!loaded || offline) return;
+  const old = lastAct && (Date.now() - lastAct) > 7 * 864e5;
+  $('note').textContent = (lastAct ? 'Última actualización: ' + ago(lastAct) : 'Sin cambios todavía') + (old ? ' · conviene revisar' : '') + ' · ' + (home?.name || '');
 }
 async function signPhotos() {
   const need = [...new Set(items.map(it => it.photo).filter(p => p && !urls[p]))];
@@ -129,7 +149,7 @@ let reloadT = null;
 const scheduleLoad = () => { clearTimeout(reloadT); reloadT = setTimeout(() => load().catch(showLoadErr), 300); };
 function showLoadErr(e) {
   if (!loaded) {
-    try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) { sections = c.sections; items = c.items; loaded = true; render(); $('note').textContent = 'Sin conexión: mostrando lo guardado el ' + new Date(c.at).toLocaleString('es-CL') + '. Los cambios no se guardarán hasta que vuelva la conexión.'; return; } } catch (x) {}
+    try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) { offline = true; sections = c.sections; items = c.items; loaded = true; render(); $('note').textContent = 'Sin conexión: mostrando lo guardado el ' + new Date(c.at).toLocaleString('es-CL') + '. Los cambios no se guardarán hasta que vuelva la conexión.'; return; } } catch (x) {}
   }
   $('note').textContent = 'No se pudo cargar: ' + (e?.message || e);
 }
@@ -182,6 +202,7 @@ function openApp() {
     .subscribe();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLoad(); });
   setInterval(render, 60*60*1000); // los "faltan N días" cambian a medianoche
+  setInterval(setNote, 60*1000);
 }
 let signup = false;
 $('l-mode').addEventListener('click', () => {
