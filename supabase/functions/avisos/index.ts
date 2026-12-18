@@ -92,42 +92,48 @@ Deno.serve(async (req) => {
   const cronSecret = await secret("CRON_SECRET");
   if (!cronSecret || req.headers.get("x-cron-secret") !== cronSecret) return json({ error: "no autorizado" }, 401);
 
-  const [{ data: sections }, { data: items }, { data: subs }] = await Promise.all([
+  const [{ data: sections }, { data: items }, { data: allSubs }] = await Promise.all([
     admin.from("sections").select("*"),
     admin.from("items").select("*").gt("qty", 0),
-    admin.from("push_subs").select("*"),
+    admin.from("push_subs").select("*").not("household_id", "is", null),
   ]);
-  if (!subs?.length) return json({ sent: 0, note: "sin celulares suscritos" });
+  if (!allSubs?.length) return json({ sent: 0, note: "sin celulares suscritos" });
 
   const t0 = toUTC(todayStr());
-  const secMap = new Map((sections ?? []).map((s: any) => [s.id, s]));
-  const hits: string[] = [];          // productos que hoy llegan a un día de aviso
-  let urgent = 0, soon = 0;
-  for (const it of items ?? []) {
-    const exp = it.exp ? toUTC(it.exp) : addLife(it.stored, it.life, it.life_unit);
-    if (exp == null) continue;
-    const n = Math.round((exp - t0) / 864e5);
-    const sec: any = secMap.get(it.section_id);
-    const alerts: number[] = (Array.isArray(it.alerts) ? it.alerts : sec?.alerts ?? [30, 7]).filter((x: number) => x >= 0);
-    if (n < 0 || (alerts.length && n <= Math.min(...alerts))) urgent++;
-    else if (alerts.length && n <= Math.max(...alerts)) soon++;
-    if (alerts.includes(n) || n === 0) hits.push(`${it.name}${sec ? ` (${sec.name})` : ""}: ${phrase(n)}, ${fmt(exp)}`);
-  }
-
-  let sent = 0;
-  if (hits.length) {
-    sent += await sendTo(subs, {
-      title: hits.length === 1 ? "Producto por vencer" : `${hits.length} productos por vencer`,
-      body: hits.slice(0, 6).join("\n") + (hits.length > 6 ? `\n… y ${hits.length - 6} más` : ""),
-      url: APP_URL, tag: "vencimientos-" + todayStr(),
-    });
-  }
   const wd = weekday();
-  if (wd === "Mon" || wd === "Thu" || body?.forceReview) {
-    const msg = urgent || soon
-      ? `${urgent ? urgent + " vencidos o urgentes" : ""}${urgent && soon ? " y " : ""}${soon ? soon + " por vencer" : ""}. Échale un vistazo a la lista.`
-      : "Todo en orden. Aprovecha de revisar las frutas y verduras.";
-    sent += await sendTo(subs, { title: "Revisión de la despensa", body: msg, url: APP_URL, tag: "revision" });
+  const review = wd === "Mon" || wd === "Thu" || body?.forceReview;
+  const secMap = new Map((sections ?? []).map((s: any) => [s.id, s]));
+  const report: Record<string, unknown>[] = [];
+  let sent = 0;
+  // Cada hogar recibe solo los avisos de su propio inventario
+  for (const hid of [...new Set(allSubs.map((s: any) => s.household_id))]) {
+    const subs = allSubs.filter((s: any) => s.household_id === hid);
+    const hits: string[] = [];
+    let urgent = 0, soon = 0;
+    for (const it of (items ?? []).filter((i: any) => i.household_id === hid)) {
+      const exp = it.exp ? toUTC(it.exp) : addLife(it.stored, it.life, it.life_unit);
+      if (exp == null) continue;
+      const n = Math.round((exp - t0) / 864e5);
+      const sec: any = secMap.get(it.section_id);
+      const alerts: number[] = (Array.isArray(it.alerts) ? it.alerts : sec?.alerts ?? [30, 7]).filter((x: number) => x >= 0);
+      if (n < 0 || (alerts.length && n <= Math.min(...alerts))) urgent++;
+      else if (alerts.length && n <= Math.max(...alerts)) soon++;
+      if (alerts.includes(n) || n === 0) hits.push(`${it.name}${sec ? ` (${sec.name})` : ""}: ${phrase(n)}, ${fmt(exp)}`);
+    }
+    if (hits.length) {
+      sent += await sendTo(subs, {
+        title: hits.length === 1 ? "Producto por vencer" : `${hits.length} productos por vencer`,
+        body: hits.slice(0, 6).join("\n") + (hits.length > 6 ? `\n… y ${hits.length - 6} más` : ""),
+        url: APP_URL, tag: "vencimientos-" + todayStr(),
+      });
+    }
+    if (review) {
+      const msg = urgent || soon
+        ? `${urgent ? urgent + " vencidos o urgentes" : ""}${urgent && soon ? " y " : ""}${soon ? soon + " por vencer" : ""}. Échale un vistazo a la lista.`
+        : "Todo en orden. Aprovecha de revisar las frutas y verduras.";
+      sent += await sendTo(subs, { title: "Revisión de la despensa", body: msg, url: APP_URL, tag: "revision" });
+    }
+    report.push({ hits: hits.length, urgent, soon });
   }
-  return json({ sent, hits: hits.length, urgent, soon });
+  return json({ sent, households: report });
 });

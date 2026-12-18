@@ -96,9 +96,9 @@ legend{font-weight:800;padding:0 6px}
 .okmsg{color:var(--ok);font-size:14px;margin:0}
 .foot{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;position:sticky;bottom:0;background:var(--bg);padding-top:8px}
 
-#login{min-height:100dvh;display:grid;place-items:center;background:var(--main);padding:20px}
-#login form{background:var(--bg);border-radius:22px;width:min(420px,100%)}
-#login h1{margin:0;font-size:34px;line-height:1.05}
+#login,.gate{min-height:100dvh;display:grid;place-items:center;background:var(--main);padding:20px}
+#login form,.gate form{background:var(--bg);border-radius:22px;width:min(420px,100%)}
+#login h1,.gate h1{margin:0;font-size:34px;line-height:1.05}
 </style>
 </head>
 <body>
@@ -106,13 +106,32 @@ legend{font-weight:800;padding:0 6px}
 <div id="login" hidden>
   <form id="f-login" novalidate>
     <h1>Mi despensa</h1>
-    <p class="hint" style="margin:0">Entra con el correo y la clave que te dio quien administra la app.</p>
+    <p class="hint" style="margin:0">Entra con tu correo y tu clave. Si es tu primera vez, crea tu cuenta con el botón de abajo.</p>
     <label>Correo<input id="l-email" type="email" autocomplete="username" inputmode="email"></label>
     <label>Clave<input id="l-pass" type="password" autocomplete="current-password"></label>
     <label id="l-pass2-l" hidden>Repite la clave<input id="l-pass2" type="password" autocomplete="new-password"></label>
     <p class="err" id="l-err"></p>
     <button class="btn" id="l-btn">Entrar</button>
-    <button type="button" class="ghost" id="l-mode">¿Primera vez? Crear la cuenta de la casa</button>
+    <button type="button" class="ghost" id="l-mode">¿Primera vez? Crear mi cuenta</button>
+  </form>
+</div>
+
+<div id="hogar" class="gate" hidden>
+  <form id="f-hogar" novalidate>
+    <h1>Tu hogar</h1>
+    <p class="hint" style="margin:0">El inventario se comparte por hogar. Crea uno nuevo, o únete al de tu familia con el código que aparece en sus Ajustes.</p>
+    <fieldset>
+      <legend>Crear un hogar nuevo</legend>
+      <label>Nombre<input id="h-name" placeholder="Ej.: Casa Romo"></label>
+      <button type="button" class="btn" id="h-create">Crear hogar</button>
+    </fieldset>
+    <fieldset>
+      <legend>Unirme a un hogar</legend>
+      <label>Código de 6 letras<input id="h-code" placeholder="Ej.: A1B2C3" autocapitalize="characters" maxlength="6"></label>
+      <button type="button" class="btn alt" id="h-join">Unirme</button>
+    </fieldset>
+    <p class="err" id="h-err"></p>
+    <button type="button" class="ghost" id="h-logout">Cerrar sesión</button>
   </form>
 </div>
 
@@ -220,6 +239,12 @@ legend{font-weight:800;padding:0 6px}
   <h2>Ajustes</h2>
   <p class="hint" style="margin:0" id="set-user"></p>
   <fieldset>
+    <legend>Hogar</legend>
+    <p style="margin:0" id="set-home"></p>
+    <p class="hint" style="margin:0">Para que alguien vea y edite este mismo inventario: que se cree su cuenta en la app y escriba este código en "Unirme a un hogar".</p>
+    <div class="btns"><button type="button" class="btn alt" id="copy-code">Copiar código</button></div>
+  </fieldset>
+  <fieldset>
     <legend>Avisos en este celular</legend>
     <p class="hint" style="margin:0">Te llega un aviso cuando un producto llega a uno de sus días de aviso, y un resumen los lunes y jueves en la tarde.</p>
     <p class="hint" id="ios-tip" hidden style="margin:0"><b>En iPhone:</b> primero abre esta página en Safari, toca Compartir → "Agregar a pantalla de inicio" y abre la app desde ese ícono. Ahí aparece el botón para activar avisos (requiere iOS 16.4 o más nuevo).</p>
@@ -238,8 +263,8 @@ legend{font-weight:800;padding:0 6px}
 </form>
 </dialog>
 
-<script src="config.js"></script>
+<script src="config.js?v=3"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

@@ -12,10 +12,11 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 - **iPhone (Safari, iOS 16.4 o más nuevo):** abre el enlace → Compartir → "Agregar a pantalla de inicio". Abre la app **desde ese ícono** para poder activar los avisos.
 - Dentro de la app: ⚙ → "Activar avisos" → "Enviar aviso de prueba".
 
-## Cuentas
+## Cuentas y hogares
 
-- La primera cuenta (la de la casa) se crea desde la misma app con el botón "¿Primera vez? Crear la cuenta de la casa".
-- Después el registro queda cerrado. Para permitir otra cuenta personal, se agrega su correo a la tabla `allowed_emails` de Supabase y esa persona usa el mismo botón.
+- Cada persona crea su propia cuenta en la app ("¿Primera vez? Crear mi cuenta").
+- El inventario pertenece a un **hogar**: al entrar por primera vez se crea uno nuevo o se une a uno existente con su código de 6 letras (está en ⚙ Ajustes).
+- Cada hogar solo ve sus propios productos, fotos y avisos.
 
 ## Avisos
 

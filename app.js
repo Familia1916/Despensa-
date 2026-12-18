@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const DEF = [30, 7];
 const CACHE_KEY = 'despensa-cache-v1';
 
-let sb = null, me = null, sections = [], items = [], cur = 'all', loaded = false;
+let sb = null, me = null, home = null, sections = [], items = [], cur = 'all', loaded = false;
 let editing = null, editingSec = null, photoPath = null, photoFile = null;
 const urls = {};      // ruta de foto -> URL firmada
 const chain = {};     // cola de escrituras por producto
@@ -149,12 +149,31 @@ async function start() {
   sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, {auth: {persistSession: true, autoRefreshToken: true}});
   const { data } = await sb.auth.getSession();
   if (data.session) enter(data.session.user); else { $('login').hidden = false; }
-  sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_OUT') location.reload(); });
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
 }
 let entered = false;
-function enter(user) {
+async function enter(user) {
   if (entered) return; entered = true;
-  me = user; $('login').hidden = true; $('app').hidden = false;
+  me = user; $('login').hidden = true;
+  const m = await sb.from('members').select('household_id, households(id, name, code)').eq('user_id', user.id).maybeSingle();
+  if (m.data?.households) { home = m.data.households; openApp(); }
+  else $('hogar').hidden = false;
+}
+async function pickHome(fn, arg, btn) {
+  $('h-err').textContent = ''; btn.disabled = true;
+  const { data, error } = await sb.rpc(fn, arg);
+  btn.disabled = false;
+  if (error) { $('h-err').textContent = /no encontrado/i.test(error.message) ? 'No existe un hogar con ese código.' : 'No se pudo: ' + error.message; return; }
+  home = Array.isArray(data) ? data[0] : data;
+  $('hogar').hidden = true; openApp();
+}
+$('h-create').addEventListener('click', e => pickHome('create_household', {p_name: $('h-name').value}, e.currentTarget));
+$('h-join').addEventListener('click', e => { const c = $('h-code').value.trim(); if (c.length < 6) { $('h-err').textContent = 'El código tiene 6 caracteres.'; return; } pickHome('join_household', {p_code: c}, e.currentTarget); });
+$('h-logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+let opened = false;
+function openApp() {
+  if (opened) return; opened = true;
+  $('app').hidden = false;
   render();
   load().catch(showLoadErr);
   sb.channel('despensa')
@@ -170,7 +189,7 @@ $('l-mode').addEventListener('click', () => {
   $('l-pass2-l').hidden = !signup;
   $('l-pass').autocomplete = signup ? 'new-password' : 'current-password';
   $('l-btn').textContent = signup ? 'Crear cuenta' : 'Entrar';
-  $('l-mode').textContent = signup ? 'Ya tengo cuenta: entrar' : '¿Primera vez? Crear la cuenta de la casa';
+  $('l-mode').textContent = signup ? 'Ya tengo cuenta: entrar' : '¿Primera vez? Crear mi cuenta';
 });
 $('f-login').addEventListener('submit', async e => {
   e.preventDefault();
@@ -184,7 +203,7 @@ $('f-login').addEventListener('submit', async e => {
   $('l-btn').disabled = true;
   if (signup) {
     const r = await sb.auth.signUp({email, password});
-    if (r.error) { $('l-btn').disabled = false; $('l-err').textContent = /cerrado|Database error/i.test(r.error.message) ? 'Ya existe la cuenta de la casa. Pide el correo y la clave a quien administra la app.' : 'No se pudo crear: ' + r.error.message; return; }
+    if (r.error) { $('l-btn').disabled = false; $('l-err').textContent = /already|registered/i.test(r.error.message) ? 'Ese correo ya tiene cuenta: usa "Entrar".' : 'No se pudo crear: ' + r.error.message; return; }
   }
   const { data, error } = await sb.auth.signInWithPassword({email, password});
   $('l-btn').disabled = false;
@@ -285,7 +304,7 @@ $('f-item').addEventListener('submit', async e => {
   try {
     const old = editing?.photo || null;
     if (photoFile) {
-      const blob = await shrink(photoFile), path = newId() + '.jpg';
+      const blob = await shrink(photoFile), path = home.id + '/' + newId() + '.jpg';
       const up = await sb.storage.from('fotos').upload(path, blob, {contentType: 'image/jpeg'});
       if (up.error) throw up.error;
       photoPath = path; urls[path] = URL.createObjectURL(blob);
@@ -345,8 +364,9 @@ async function refreshPush() {
   $('push-on').hidden = !!sub; $('push-test').hidden = !sub; $('push-off').hidden = !sub;
   $('push-state').textContent = sub ? 'Avisos activados en este celular.' : (Notification.permission === 'denied' ? 'Los avisos están bloqueados para esta app en los ajustes del celular.' : '');
 }
-$('open-set').addEventListener('click', () => { $('set-user').textContent = 'Conectado como ' + (me?.email || ''); refreshPush(); $('dlg-set').showModal(); });
+$('open-set').addEventListener('click', () => { $('set-user').textContent = 'Conectado como ' + (me?.email || ''); $('set-home').innerHTML = '<b>' + esc(home?.name) + '</b> · Código: <b>' + esc(home?.code) + '</b>'; refreshPush().catch(() => {}); $('dlg-set').showModal(); });
 $('set-close').addEventListener('click', () => $('dlg-set').close());
+$('copy-code').addEventListener('click', async e => { try { await navigator.clipboard.writeText(home.code); e.currentTarget.textContent = 'Copiado'; } catch (x) { e.currentTarget.textContent = home.code; } });
 $('logout').addEventListener('click', async () => { await sb.auth.signOut(); });
 $('push-on').addEventListener('click', async () => {
   $('set-err').textContent = '';
