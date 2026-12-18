@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const DEF = [30, 7];
 const CACHE_KEY = 'despensa-cache-v1';
 
-let sb = null, me = null, home = null, lastAct = null, offline = false, sections = [], items = [], cur = 'all', loaded = false;
+let sb = null, me = null, home = null, lastAct = null, lastBy = null, myName = '', offline = false, sections = [], items = [], cur = 'all', loaded = false;
 let editing = null, editingSec = null, photoPath = null, photoFile = null;
 const urls = {};      // ruta de foto -> URL firmada
 const chain = {};     // cola de escrituras por producto
@@ -43,7 +43,7 @@ const byName = (a,b) => (a.name||'').localeCompare(b.name||'', 'es');
 
 // filas de la base <-> objetos de la app
 const fromItem = r => ({id:r.id, name:r.name, section:r.section_id, zone:r.zone||'', qty:Number(r.qty), unit:r.unit||'',
-  made:r.made||'', exp:r.exp||'', stored:r.stored||'', life:r.life, lifeu:r.life_unit||'a', alerts:r.alerts, photo:r.photo, notes:r.notes||''});
+  made:r.made||'', exp:r.exp||'', stored:r.stored||'', life:r.life, lifeu:r.life_unit||'a', alerts:r.alerts, photo:r.photo, notes:r.notes||'', updatedAt:r.updated_at, updatedBy:r.updated_by});
 const fromSec = r => ({id:r.id, name:r.name, zones:r.zones||[], alerts:r.alerts||[], order:r.sort??0});
 
 // ---------- dibujo ----------
@@ -110,10 +110,11 @@ async function load() {
   const [s, i, h] = await Promise.all([
     sb.from('sections').select('*'),
     sb.from('items').select('*'),
-    sb.from('households').select('last_activity').eq('id', home.id).maybeSingle()
+    sb.from('households').select('last_activity, last_by').eq('id', home.id).maybeSingle()
   ]);
   if (s.error || i.error) throw (s.error || i.error);
   lastAct = h?.data?.last_activity ? new Date(h.data.last_activity) : null;
+  lastBy = h?.data?.last_by || null;
   offline = false;
   sections = s.data.map(fromSec); items = i.data.map(fromItem); loaded = true;
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({sections, items, at: Date.now()})); } catch (e) {}
@@ -135,7 +136,7 @@ function ago(t) {
 function setNote() {
   if (!loaded || offline) return;
   const old = lastAct && (Date.now() - lastAct) > 7 * 864e5;
-  $('note').textContent = (lastAct ? 'Última actualización: ' + ago(lastAct) : 'Sin cambios todavía') + (old ? ' · conviene revisar' : '') + ' · ' + (home?.name || '');
+  $('note').textContent = (lastAct ? 'Última actualización: ' + ago(lastAct) + (lastBy ? ' por ' + lastBy : '') : 'Sin cambios todavía') + (old ? ' · conviene revisar' : '') + ' · ' + (home?.name || '');
 }
 async function signPhotos() {
   const need = [...new Set(items.map(it => it.photo).filter(p => p && !urls[p]))];
@@ -158,7 +159,7 @@ function queue(id, fn) {
   chain[id].catch(e => { $('note').textContent = 'No se pudo guardar: ' + (e.message || e); scheduleLoad(); });
   return chain[id];
 }
-const stamp = () => ({updated_at: new Date().toISOString(), updated_by: me?.email || null});
+const stamp = () => ({updated_at: new Date().toISOString(), updated_by: myName || null});
 
 // ---------- inicio ----------
 async function start() {
@@ -175,7 +176,9 @@ let entered = false;
 async function enter(user) {
   if (entered) return; entered = true;
   me = user; $('login').hidden = true;
-  const m = await sb.from('members').select('household_id, households(id, name, code)').eq('user_id', user.id).maybeSingle();
+  myName = (user.email || '').split('@')[0];
+  const m = await sb.from('members').select('household_id, display_name, households(id, name, code)').eq('user_id', user.id).maybeSingle();
+  if (m.data?.display_name) myName = m.data.display_name;
   if (m.data?.households) { home = m.data.households; openApp(); }
   else $('hogar').hidden = false;
 }
@@ -290,6 +293,7 @@ function openItem(it) {
   $('f-al-own').checked = own; $('f-al-sec').checked = !own; $('f-alerts').value = own ? it.alerts.join(', ') : ''; $('f-alerts-l').hidden = !own;
   $('f-notes').value = it?.notes || ''; $('f-photo').value = ''; $('f-err').textContent = '';
   showPrev(photoPath ? urls[photoPath] : null);
+  $('f-meta').textContent = it?.updatedAt ? 'Último cambio ' + ago(new Date(it.updatedAt)) + (it.updatedBy && !it.updatedBy.includes('@') ? ' por ' + it.updatedBy : '') : '';
   $('f-del').hidden = !it; $('f-del').textContent = 'Eliminar'; delete $('f-del').dataset.sure;
   secAlertText(); calc(); $('dlg-item').showModal();
 }
@@ -385,8 +389,14 @@ async function refreshPush() {
   $('push-on').hidden = !!sub; $('push-test').hidden = !sub; $('push-off').hidden = !sub;
   $('push-state').textContent = sub ? 'Avisos activados en este celular.' : (Notification.permission === 'denied' ? 'Los avisos están bloqueados para esta app en los ajustes del celular.' : '');
 }
-$('open-set').addEventListener('click', () => { $('set-user').textContent = 'Conectado como ' + (me?.email || ''); $('set-home').innerHTML = '<b>' + esc(home?.name) + '</b> · Código: <b>' + esc(home?.code) + '</b>'; refreshPush().catch(() => {}); $('dlg-set').showModal(); });
+$('open-set').addEventListener('click', () => { $('set-user').textContent = 'Conectado como ' + (me?.email || ''); $('set-name').value = myName; $('set-home').innerHTML = '<b>' + esc(home?.name) + '</b> · Código: <b>' + esc(home?.code) + '</b>'; refreshPush().catch(() => {}); $('dlg-set').showModal(); });
 $('set-close').addEventListener('click', () => $('dlg-set').close());
+$('set-name-save').addEventListener('click', async e => {
+  const n = $('set-name').value.trim().slice(0, 40); if (!n) return;
+  const { error } = await sb.from('members').update({display_name: n}).eq('user_id', me.id);
+  if (error) { $('set-err').textContent = 'No se pudo guardar el nombre: ' + error.message; return; }
+  myName = n; e.currentTarget.textContent = 'Guardado';
+});
 $('copy-code').addEventListener('click', async e => { try { await navigator.clipboard.writeText(home.code); e.currentTarget.textContent = 'Copiado'; } catch (x) { e.currentTarget.textContent = home.code; } });
 $('logout').addEventListener('click', async () => { await sb.auth.signOut(); });
 $('push-on').addEventListener('click', async () => {

@@ -165,6 +165,7 @@ legend{font-weight:800;padding:0 6px}
 <dialog id="dlg-item">
 <form id="f-item" novalidate>
   <h2 id="fi-title">Agregar producto</h2>
+  <p class="hint" id="f-meta" style="margin:-8px 0 0"></p>
   <label>Nombre<input id="f-name" placeholder="Ej.: Porotos, frutillas congeladas"></label>
   <div class="two">
     <label>Sección<select id="f-sec"></select></label>
@@ -239,6 +240,12 @@ legend{font-weight:800;padding:0 6px}
   <h2>Ajustes</h2>
   <p class="hint" style="margin:0" id="set-user"></p>
   <fieldset>
+    <legend>Tu nombre</legend>
+    <p class="hint" style="margin:0">Aparece en "última actualización por…". Si comparten una sola cuenta, pon el nombre de la casa.</p>
+    <label>Nombre<input id="set-name" maxlength="40" placeholder="Ej.: Casa, Esteban"></label>
+    <div class="btns"><button type="button" class="btn alt" id="set-name-save">Guardar nombre</button></div>
+  </fieldset>
+  <fieldset>
     <legend>Hogar</legend>
     <p style="margin:0" id="set-home"></p>
     <p class="hint" style="margin:0">Para que alguien vea y edite este mismo inventario: que se cree su cuenta en la app y escriba este código en "Unirme a un hogar".</p>
@@ -263,8 +270,8 @@ legend{font-weight:800;padding:0 6px}
 </form>
 </dialog>
 
-<script src="config.js?v=4"></script>
+<script src="config.js?v=5"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
