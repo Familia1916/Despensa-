@@ -31,4 +31,4 @@ Supabase → Authentication → Users → **Add user** → "Create new user". In
 | `sw.js`, `manifest.webmanifest`, `icons/` | Instalación, uso sin conexión y notificaciones |
 | `supabase/schema.sql` | Tablas, permisos y bucket de fotos |
 | `supabase/functions/avisos/index.ts` | Envío de avisos push |
-| `supabase/cron.sql` | Programación diaria de la revisión |
+| Cron `avisos-despensa` (en Supabase) | Llama a la función todos los días a las 22:00 UTC |
