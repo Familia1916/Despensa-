@@ -1,0 +1,359 @@
+// Mi despensa — lógica de la app.
+{
+const C = window.APP_CONFIG || {};
+const $ = i => document.getElementById(i);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEF = [30, 7];
+const CACHE_KEY = 'despensa-cache-v1';
+
+let sb = null, me = null, sections = [], items = [], cur = 'all', loaded = false;
+let editing = null, editingSec = null, photoPath = null, photoFile = null;
+const urls = {};      // ruta de foto -> URL firmada
+const chain = {};     // cola de escrituras por producto
+
+// ---------- fechas (hora local) ----------
+const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
+const parse = s => { if (!s) return null; const [y,m,d] = String(s).slice(0,10).split('-').map(Number); return y ? new Date(y, m-1, d) : null; };
+const fmt = d => d.toLocaleDateString('es-CL', {day:'numeric', month:'short', year:'numeric'});
+function addLife(s, n, u) { const d = parse(s); if (!d || !(n > 0)) return null; if (u === 'd') d.setDate(d.getDate()+n); else d.setMonth(d.getMonth() + n*(u === 'a' ? 12 : 1)); return d; }
+const effExp = it => parse(it.exp) || addLife(it.stored, Number(it.life), it.lifeu);
+const days = d => Math.round((d - today()) / 864e5);
+function phrase(n) {
+  if (n < 0) return n === -1 ? 'venció ayer' : 'venció hace ' + (-n) + ' días';
+  if (n === 0) return 'vence hoy';
+  if (n === 1) return 'vence mañana';
+  if (n < 60) return 'faltan ' + n + ' días';
+  if (n < 730) return 'faltan ~' + Math.round(n/30.4) + ' meses';
+  return 'faltan ~' + (n/365).toFixed(1).replace('.0','').replace('.',',') + ' años';
+}
+const secOf = it => sections.find(s => s.id === it.section);
+const alertsOf = it => Array.isArray(it.alerts) ? it.alerts : (secOf(it)?.alerts ?? DEF);
+function status(it) {
+  if (Number(it.qty) <= 0) return {k:'out'};
+  const e = effExp(it); if (!e) return {k:'none'};
+  const n = days(e), a = alertsOf(it).filter(x => x >= 0);
+  let k = 'ok';
+  if (n < 0) k = 'bad';
+  else if (a.length) { if (n <= Math.min(...a)) k = 'bad'; else if (n <= Math.max(...a)) k = 'warn'; }
+  return {k, n, e};
+}
+const parseAlerts = s => [...new Set(String(s||'').split(/[^0-9]+/).filter(Boolean).map(Number))].sort((a,b) => b-a);
+const fmtQ = q => String(Math.round((Number(q)||0)*100)/100).replace('.', ',');
+const byName = (a,b) => (a.name||'').localeCompare(b.name||'', 'es');
+
+// filas de la base <-> objetos de la app
+const fromItem = r => ({id:r.id, name:r.name, section:r.section_id, zone:r.zone||'', qty:Number(r.qty), unit:r.unit||'',
+  made:r.made||'', exp:r.exp||'', stored:r.stored||'', life:r.life, lifeu:r.life_unit||'a', alerts:r.alerts, photo:r.photo, notes:r.notes||''});
+const fromSec = r => ({id:r.id, name:r.name, zones:r.zones||[], alerts:r.alerts||[], order:r.sort??0});
+
+// ---------- dibujo ----------
+function rowHTML(it, showSec) {
+  const st = status(it), sec = secOf(it);
+  const src = it.photo && urls[it.photo];
+  const img = src ? `<img src="${esc(src)}" alt="" loading="lazy">` : esc((it.name||'?').trim().charAt(0).toUpperCase());
+  const where = [showSec && sec ? sec.name : '', it.zone].filter(Boolean).join(' · ');
+  let when;
+  if (st.k === 'out') when = 'Agotado';
+  else if (st.k === 'none') when = 'Sin fecha de vencimiento';
+  else { const cls = st.k === 'bad' ? 't-bad' : st.k === 'warn' ? 't-warn' : ''; when = (parse(it.exp) ? 'Vence ' : 'Aprox. ') + fmt(st.e) + ' · <span class="'+cls+'">' + phrase(st.n) + '</span>'; }
+  return `<div class="row ${st.k}" data-id="${esc(it.id)}">
+    <button class="thumb" data-open aria-label="Abrir ${esc(it.name)}">${img}</button>
+    <button class="info" data-open><b>${esc(it.name)}</b><span class="sub">${where ? esc(where)+'<br>' : ''}${when}</span></button>
+    <div class="qty"><button data-d="-1" aria-label="Quitar uno">−</button><span><b>${esc(fmtQ(it.qty))}</b>${esc(it.unit||'')}</span><button data-d="1" aria-label="Agregar uno">+</button></div>
+  </div>`;
+}
+const sortedSecs = () => [...sections].sort((a,b) => (a.order??0)-(b.order??0) || byName(a,b));
+
+function render() {
+  let nb = 0, nw = 0, live = 0; const rev = [];
+  for (const it of items) { const st = status(it); if (st.k !== 'out') live++; if (st.k === 'bad') { nb++; rev.push([it,st]); } else if (st.k === 'warn') { nw++; rev.push([it,st]); } }
+  $('n-bad').textContent = loaded ? nb : '–'; $('n-warn').textContent = loaded ? nw : '–'; $('n-all').textContent = loaded ? live : '–';
+  rev.sort((a,b) => a[1].n - b[1].n);
+  $('review').innerHTML = !loaded ? '' : rev.length ? rev.map(([it]) => rowHTML(it, true)).join('') : '<p class="empty">Todo en orden: nada vencido ni por vencer.</p>';
+
+  const secs = sortedSecs();
+  const cnt = id => items.filter(it => it.section === id && ['bad','warn'].includes(status(it).k)).length;
+  $('chips').innerHTML = `<button class="chip" data-sec="all" aria-pressed="${cur==='all'}">Todo</button>` +
+    secs.map(s => { const c = cnt(s.id); return `<button class="chip" data-sec="${esc(s.id)}" aria-pressed="${cur===s.id}">${esc(s.name)}${c ? `<span class="dot">${c}</span>` : ''}</button>`; }).join('') +
+    '<button class="chip add" data-sec="new">+ Sección</button>';
+  $('edit-sec').hidden = !(cur !== 'all' && sections.some(s => s.id === cur));
+  if (!loaded) return;
+
+  if (!sections.length && !items.length) {
+    $('main').innerHTML = `<div class="card"><h2>Empecemos</h2><p>Crea tus secciones: refrigerador, congeladoras, despensa, frutero… Después puedes cambiarles el nombre, agregar cajones y ajustar los avisos.</p><div class="btns"><button class="btn" id="seed">Crear secciones sugeridas</button><button class="btn alt" data-sec="new">Crear una a mano</button></div></div>`;
+    return;
+  }
+  const q = $('q').value.trim().toLowerCase();
+  const list = items.filter(it => (cur === 'all' || it.section === cur) && (!q || (it.name||'').toLowerCase().includes(q) || (it.notes||'').toLowerCase().includes(q)));
+  const showSecs = cur === 'all' ? secs.concat(items.some(it => !secOf(it)) ? [{id:'__none', name:'Sin sección', zones:[]}] : []) : secs.filter(s => s.id === cur);
+  let html = '';
+  for (const s of showSecs) {
+    const inSec = list.filter(it => s.id === '__none' ? !secOf(it) : it.section === s.id);
+    if (cur === 'all' && !inSec.length && q) continue;
+    const al = s.alerts?.length ? 'Avisos: ' + s.alerts.join(' y ') + ' días antes' : 'Sin avisos';
+    html += `<div class="sechead"><h2>${esc(s.name)}</h2><small>${inSec.length} ${inSec.length === 1 ? "producto" : "productos"}${s.id !== '__none' ? ' · ' + esc(al) : ''}</small></div>`;
+    if (!inSec.length) { html += '<p class="sub">Nada registrado aquí todavía.</p>'; continue; }
+    const zones = [...(s.zones||[])];
+    for (const it of inSec) if (it.zone && !zones.includes(it.zone)) zones.push(it.zone);
+    const groups = zones.map(z => [z, inSec.filter(it => it.zone === z)]).concat([['', inSec.filter(it => !it.zone)]]);
+    for (const [z, g] of groups) {
+      if (!g.length) continue;
+      if (zones.length) html += `<div class="zone">${esc(z || 'Sin cajón indicado')}</div>`;
+      html += '<div class="list">' + g.sort(byName).map(it => rowHTML(it, false)).join('') + '</div>';
+    }
+  }
+  $('main').innerHTML = html || '<p class="sub" style="margin-top:16px">No hay productos que coincidan.</p>';
+}
+
+// ---------- datos ----------
+async function load() {
+  const [s, i] = await Promise.all([
+    sb.from('sections').select('*'),
+    sb.from('items').select('*')
+  ]);
+  if (s.error || i.error) throw (s.error || i.error);
+  sections = s.data.map(fromSec); items = i.data.map(fromItem); loaded = true;
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({sections, items, at: Date.now()})); } catch (e) {}
+  $('note').textContent = 'Compartido con tu familia · se actualiza solo';
+  render(); signPhotos();
+}
+async function signPhotos() {
+  const need = [...new Set(items.map(it => it.photo).filter(p => p && !urls[p]))];
+  if (!need.length) return;
+  const { data, error } = await sb.storage.from('fotos').createSignedUrls(need, 60*60*24*7);
+  if (error || !data) return;
+  for (const r of data) if (r.signedUrl && r.path) urls[r.path] = r.signedUrl;
+  render();
+}
+let reloadT = null;
+const scheduleLoad = () => { clearTimeout(reloadT); reloadT = setTimeout(() => load().catch(showLoadErr), 300); };
+function showLoadErr(e) {
+  if (!loaded) {
+    try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) { sections = c.sections; items = c.items; loaded = true; render(); $('note').textContent = 'Sin conexión: mostrando lo guardado el ' + new Date(c.at).toLocaleString('es-CL') + '. Los cambios no se guardarán hasta que vuelva la conexión.'; return; } } catch (x) {}
+  }
+  $('note').textContent = 'No se pudo cargar: ' + (e?.message || e);
+}
+function queue(id, fn) {
+  chain[id] = (chain[id] || Promise.resolve()).then(fn).then(r => { if (r?.error) throw r.error; return r; });
+  chain[id].catch(e => { $('note').textContent = 'No se pudo guardar: ' + (e.message || e); scheduleLoad(); });
+  return chain[id];
+}
+const stamp = () => ({updated_at: new Date().toISOString(), updated_by: me?.email || null});
+
+// ---------- inicio ----------
+async function start() {
+  if (!C.SUPABASE_URL || C.SUPABASE_URL.startsWith('PEGAR') || !window.supabase) {
+    document.body.innerHTML = '<div class="card wrap"><h2>Falta configurar</h2><p>Completa config.js con los datos de Supabase.</p></div>';
+    return;
+  }
+  sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, {auth: {persistSession: true, autoRefreshToken: true}});
+  const { data } = await sb.auth.getSession();
+  if (data.session) enter(data.session.user); else { $('login').hidden = false; }
+  sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_OUT') location.reload(); });
+}
+let entered = false;
+function enter(user) {
+  if (entered) return; entered = true;
+  me = user; $('login').hidden = true; $('app').hidden = false;
+  render();
+  load().catch(showLoadErr);
+  sb.channel('despensa')
+    .on('postgres_changes', {event:'*', schema:'public', table:'items'}, scheduleLoad)
+    .on('postgres_changes', {event:'*', schema:'public', table:'sections'}, scheduleLoad)
+    .subscribe();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLoad(); });
+  setInterval(render, 60*60*1000); // los "faltan N días" cambian a medianoche
+}
+$('f-login').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('l-btn').disabled = true; $('l-err').textContent = '';
+  const { data, error } = await sb.auth.signInWithPassword({email: $('l-email').value.trim(), password: $('l-pass').value});
+  $('l-btn').disabled = false;
+  if (error) { $('l-err').textContent = 'No se pudo entrar: revisa el correo y la clave.'; return; }
+  enter(data.user);
+});
+
+// ---------- clics ----------
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.sec) { const v = t.dataset.sec; if (v === 'new') return openSec(null); cur = v; render(); return; }
+  if (t.id === 'seed') { t.disabled = true; await seed(); return; }
+  const row = t.closest('.row');
+  if (row) {
+    const it = items.find(x => x.id === row.dataset.id); if (!it) return;
+    if ('open' in t.dataset) return openItem(it);
+    if (t.dataset.d) {
+      const q = Math.max(0, (Number(it.qty)||0) + Number(t.dataset.d));
+      it.qty = q; render();
+      queue(it.id, () => sb.from('items').update({qty: q, ...stamp()}).eq('id', it.id));
+    }
+  }
+});
+$('q').addEventListener('input', render);
+$('fab').addEventListener('click', () => { if (!sections.length) return openSec(null); openItem(null); });
+$('edit-sec').addEventListener('click', () => openSec(sections.find(s => s.id === cur)));
+
+async function seed() {
+  const S = [['Refrigerador',['Puerta','Repisa de arriba','Repisa del medio','Cajón de verduras'],[5,2]],
+             ['Congeladora del refrigerador',['Cajón 1','Cajón 2'],[60,30]],
+             ['Congeladora de la despensa',['Arriba','Abajo'],[60,30]],
+             ['Despensa',['Frascos','Legumbres','Conservas','Otros'],[60,30]],
+             ['Frutas y verduras',['Frutero','Canasto'],[3]]];
+  const { error } = await sb.from('sections').insert(S.map((s,i) => ({name:s[0], zones:s[1], alerts:s[2], sort:i})));
+  if (error) $('note').textContent = 'No se pudo crear: ' + error.message;
+  scheduleLoad();
+}
+
+// ---------- diálogo de producto ----------
+function fillZones(secId, val) {
+  const s = sections.find(x => x.id === secId); const z = [...(s?.zones||[])];
+  if (val && !z.includes(val)) z.push(val);
+  $('f-zone').innerHTML = '<option value="">Sin indicar</option>' + z.map(x => `<option>${esc(x)}</option>`).join('');
+  $('f-zone').value = val || '';
+}
+function secAlertText() { const s = sections.find(x => x.id === $('f-sec').value); const a = s?.alerts || DEF; $('f-al-sec-t').textContent = 'Usar los de la sección (' + (a.length ? a.join(' y ') + ' días antes' : 'sin avisos') + ')'; }
+function calc() {
+  const real = parse($('f-exp').value);
+  const e = real || addLife($('f-stored').value, Number($('f-life').value), $('f-lifeu').value);
+  $('f-calc').textContent = e ? (real ? 'Vencimiento: ' : 'Vencimiento estimado: ') + fmt(e) + ' · ' + phrase(days(e)) : '';
+}
+function openItem(it) {
+  editing = it; photoFile = null; photoPath = it?.photo || null;
+  $('fi-title').textContent = it ? 'Editar producto' : 'Agregar producto';
+  const secs = sortedSecs();
+  $('f-sec').innerHTML = secs.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+  $('f-sec').value = it?.section && secOf(it) ? it.section : (cur !== 'all' && secs.some(s => s.id === cur) ? cur : secs[0]?.id);
+  fillZones($('f-sec').value, it?.zone || '');
+  $('f-name').value = it?.name || ''; $('f-qty').value = it ? Number(it.qty) : 1; $('f-unit').value = it?.unit || 'unid.';
+  $('f-made').value = it?.made || ''; $('f-exp').value = it?.exp || ''; $('f-stored').value = it?.stored || '';
+  $('f-life').value = it?.life || ''; $('f-lifeu').value = it?.lifeu || 'a';
+  const own = Array.isArray(it?.alerts);
+  $('f-al-own').checked = own; $('f-al-sec').checked = !own; $('f-alerts').value = own ? it.alerts.join(', ') : ''; $('f-alerts-l').hidden = !own;
+  $('f-notes').value = it?.notes || ''; $('f-photo').value = ''; $('f-err').textContent = '';
+  showPrev(photoPath ? urls[photoPath] : null);
+  $('f-del').hidden = !it; $('f-del').textContent = 'Eliminar'; delete $('f-del').dataset.sure;
+  secAlertText(); calc(); $('dlg-item').showModal();
+}
+function showPrev(src) { $('f-prev').hidden = !src; if (src) $('f-prev').src = src; $('f-rmphoto').hidden = !src && !photoPath; }
+$('f-sec').addEventListener('change', () => { fillZones($('f-sec').value, ''); secAlertText(); });
+for (const i of ['f-exp','f-stored','f-life','f-lifeu']) $(i).addEventListener('input', calc);
+for (const i of ['f-al-sec','f-al-own']) $(i).addEventListener('change', () => { $('f-alerts-l').hidden = !$('f-al-own').checked; });
+$('f-photo').addEventListener('change', () => { const f = $('f-photo').files[0]; if (!f) return; photoFile = f; showPrev(URL.createObjectURL(f)); });
+$('f-rmphoto').addEventListener('click', () => { photoFile = null; photoPath = null; $('f-photo').value = ''; showPrev(null); });
+$('f-cancel').addEventListener('click', () => $('dlg-item').close());
+$('f-del').addEventListener('click', () => {
+  const b = $('f-del'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '¿Seguro? Toca otra vez'; return; }
+  const it = editing; $('dlg-item').close();
+  items = items.filter(x => x.id !== it.id); render();
+  queue(it.id, () => sb.from('items').delete().eq('id', it.id));
+  if (it.photo) sb.storage.from('fotos').remove([it.photo]);
+});
+async function shrink(file) {
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width*k); c.height = Math.round(bmp.height*k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', .8));
+  } catch (e) { return file; }
+}
+const newId = () => crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c === 'x' ? r : (r&3|8)).toString(16); });
+$('f-item').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('f-name').value.trim();
+  if (!name) { $('f-err').textContent = 'Escribe el nombre del producto.'; $('f-name').focus(); return; }
+  if (!$('f-sec').value) { $('f-err').textContent = 'Primero crea una sección.'; return; }
+  const save = $('f-save'); save.disabled = true; save.textContent = 'Guardando…';
+  try {
+    const old = editing?.photo || null;
+    if (photoFile) {
+      const blob = await shrink(photoFile), path = newId() + '.jpg';
+      const up = await sb.storage.from('fotos').upload(path, blob, {contentType: 'image/jpeg'});
+      if (up.error) throw up.error;
+      photoPath = path; urls[path] = URL.createObjectURL(blob);
+    }
+    const life = Number($('f-life').value);
+    const row = {name, section_id: $('f-sec').value, zone: $('f-zone').value, qty: Math.max(0, Number($('f-qty').value) || 0), unit: $('f-unit').value,
+      made: $('f-made').value || null, exp: $('f-exp').value || null, stored: $('f-stored').value || null,
+      life: life > 0 ? Math.round(life) : null, life_unit: $('f-lifeu').value,
+      alerts: $('f-al-own').checked ? parseAlerts($('f-alerts').value) : null, photo: photoPath || null, notes: $('f-notes').value.trim(), ...stamp()};
+    const id = editing?.id || newId();
+    await queue(id, () => editing ? sb.from('items').update(row).eq('id', id) : sb.from('items').insert({id, ...row}));
+    if (old && old !== photoPath) sb.storage.from('fotos').remove([old]);
+    $('dlg-item').close(); scheduleLoad();
+  } catch (err) { $('f-err').textContent = 'No se pudo guardar: ' + (err.message || err); }
+  finally { save.disabled = false; save.textContent = 'Guardar'; }
+});
+
+// ---------- diálogo de sección ----------
+function openSec(s) {
+  editingSec = s; $('fs-title').textContent = s ? 'Editar sección' : 'Nueva sección';
+  $('s-name').value = s?.name || ''; $('s-zones').value = (s?.zones || []).join('\n'); $('s-alerts').value = (s ? s.alerts || [] : DEF).join(', ');
+  $('s-err').textContent = ''; $('s-del').hidden = !s; $('s-del').textContent = 'Eliminar sección'; delete $('s-del').dataset.sure;
+  $('dlg-sec').showModal();
+}
+$('s-cancel').addEventListener('click', () => $('dlg-sec').close());
+$('s-del').addEventListener('click', () => {
+  const s = editingSec, n = items.filter(it => it.section === s.id).length;
+  if (n) { $('s-err').textContent = 'Esta sección tiene ' + n + ' productos. Muévelos o elimínalos antes.'; return; }
+  const b = $('s-del'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '¿Seguro? Toca otra vez'; return; }
+  $('dlg-sec').close(); cur = 'all';
+  sections = sections.filter(x => x.id !== s.id); render();
+  queue(s.id, () => sb.from('sections').delete().eq('id', s.id));
+});
+$('f-secf').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('s-name').value.trim(); if (!name) { $('s-err').textContent = 'Ponle un nombre.'; return; }
+  const zones = [...new Set($('s-zones').value.split('\n').map(x => x.trim()).filter(Boolean))];
+  const old = editingSec, id = old?.id || newId();
+  const row = {name, zones, alerts: parseAlerts($('s-alerts').value), sort: old?.order ?? sections.length};
+  try {
+    await queue(id, () => old ? sb.from('sections').update(row).eq('id', id) : sb.from('sections').insert({id, ...row}));
+    $('dlg-sec').close(); cur = id; scheduleLoad();
+  } catch (err) { $('s-err').textContent = 'No se pudo guardar: ' + (err.message || err); }
+});
+
+// ---------- ajustes y avisos push ----------
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const pushOK = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64 = s => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+async function currentSub() { if (!pushOK) return null; const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+async function refreshPush() {
+  $('set-err').textContent = '';
+  $('ios-tip').hidden = !(isIOS && !standalone);
+  if (!pushOK) { $('push-on').hidden = true; $('push-test').hidden = true; $('push-off').hidden = true; $('push-state').textContent = isIOS && !standalone ? '' : 'Este navegador no permite avisos.'; return; }
+  const sub = await currentSub();
+  $('push-on').hidden = !!sub; $('push-test').hidden = !sub; $('push-off').hidden = !sub;
+  $('push-state').textContent = sub ? 'Avisos activados en este celular.' : (Notification.permission === 'denied' ? 'Los avisos están bloqueados para esta app en los ajustes del celular.' : '');
+}
+$('open-set').addEventListener('click', () => { $('set-user').textContent = 'Conectado como ' + (me?.email || ''); refreshPush(); $('dlg-set').showModal(); });
+$('set-close').addEventListener('click', () => $('dlg-set').close());
+$('logout').addEventListener('click', async () => { await sb.auth.signOut(); });
+$('push-on').addEventListener('click', async () => {
+  $('set-err').textContent = '';
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { $('set-err').textContent = 'No diste permiso para avisos.'; return refreshPush(); }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64(C.VAPID_PUBLIC_KEY)});
+    const j = sub.toJSON();
+    const { error } = await sb.from('push_subs').upsert({endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, user_id: me.id, device: navigator.userAgent.slice(0, 200)});
+    if (error) throw error;
+    refreshPush();
+  } catch (err) { $('set-err').textContent = 'No se pudieron activar: ' + (err.message || err); }
+});
+$('push-off').addEventListener('click', async () => {
+  const sub = await currentSub();
+  if (sub) { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+  refreshPush();
+});
+$('push-test').addEventListener('click', async () => {
+  $('push-state').textContent = 'Enviando…';
+  const { data, error } = await sb.functions.invoke('avisos', {body: {test: true}});
+  $('push-state').textContent = error ? '' : 'Aviso de prueba enviado (' + (data?.sent ?? 0) + ' dispositivo/s).';
+  if (error) $('set-err').textContent = 'No se pudo enviar: ' + error.message;
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+start();
+}

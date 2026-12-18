@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi despensa</title>
+<meta name="description" content="Inventario familiar del refrigerador, congeladoras, despensa y frutero, con fechas de vencimiento y avisos.">
+<meta name="theme-color" content="#1d5866">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Despensa">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f171a);--ink:light-dark(#16211f,#edf3f1);--mut:light-dark(#5d6b68,#9fb0ac);--main:light-dark(#1d5866,#16414b);--soft:light-dark(#eef4f5,#17242a);--line:light-dark(#dde6e7,#26363c);--acc:#e8553a;--bad:light-dark(#c9302a,#ff7a6e);--warn:light-dark(#b87404,#f2b648);--ok:light-dark(#2c8452,#6fd197);--hi:light-dark(#1d5866,#9fd6e2)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:900px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left))}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{background:var(--main);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 0 18px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+header h1{font-size:clamp(32px,7vw,46px);line-height:1.05;margin:0 0 14px;font-weight:800}
+.gear{width:44px;height:44px;border-radius:12px;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px}
+.stats{display:flex;gap:10px;flex-wrap:wrap}
+.stat{background:rgba(255,255,255,.12);border-radius:14px;padding:10px 14px;flex:1 1 90px}
+.stat b{display:block;font-size:30px;line-height:1.1}
+.stat span{font-size:14px;opacity:.9}
+.stat.bad b{color:#ffb3a8}.stat.warn b{color:#ffd57a}
+#note{margin:12px 0 0;font-size:14px;opacity:.9;min-height:1em}
+
+section.rev{padding-top:18px;padding-bottom:4px}
+h2{font-size:20px;margin:0 0 10px}
+.empty{color:var(--mut);margin:0}
+.list{display:flex;flex-direction:column;gap:8px}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:14px;border-inline-start:6px solid var(--line);background:var(--bg)}
+.row.bad{border-inline-start-color:var(--bad)}.row.warn{border-inline-start-color:var(--warn)}.row.ok{border-inline-start-color:var(--ok)}.row.out{opacity:.55}
+.thumb{width:52px;height:52px;border-radius:10px;border:0;background:var(--soft);display:grid;place-items:center;font-weight:800;font-size:20px;color:var(--hi);overflow:hidden;padding:0}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.info{border:0;background:none;text-align:start;padding:0}
+.info b{display:block;font-size:17px;line-height:1.25;overflow-wrap:anywhere}
+.sub{display:block;font-size:14px;color:var(--mut)}
+.t-bad{color:var(--bad);font-weight:600}.t-warn{color:var(--warn);font-weight:600}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{width:40px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);font-size:22px;line-height:1}
+.qty span{min-width:46px;text-align:center;font-size:14px;line-height:1.15}
+.qty span b{display:block;font-size:18px}
+
+.bar{position:sticky;top:0;background:var(--bg);z-index:2;padding:14px 0 8px;border-bottom:1px solid var(--line)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:9px 14px;min-height:44px;font-weight:600;font-size:15px}
+.chip[aria-pressed=true]{background:var(--main);color:#fff;border-color:var(--main)}
+.chip .dot{display:inline-block;min-width:20px;padding:0 6px;margin-inline-start:6px;border-radius:999px;background:var(--acc);color:#fff;font-size:12px;line-height:20px;text-align:center}
+.chip.add{background:none;border-style:dashed}
+.tools{display:flex;gap:8px;margin-top:6px}
+#q{flex:1;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg);font-size:16px}
+.ghost{min-height:44px;border:1px solid var(--line);border-radius:12px;background:none;padding:0 14px;font-weight:600}
+.zone{margin:18px 0 8px;font-size:15px;font-weight:800;color:var(--mut)}
+.sechead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:16px;flex-wrap:wrap}
+.sechead h2{margin:0}
+.sechead small{color:var(--mut);font-size:14px}
+.card{background:var(--soft);border-radius:18px;padding:20px;margin-top:18px}
+.card p{margin:0 0 14px}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+.btn{min-height:46px;border:0;border-radius:12px;padding:0 18px;background:var(--main);color:#fff;font-weight:700}
+.btn.alt{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+.btn.del{background:none;color:var(--bad);border:1px solid var(--bad)}
+.btn:disabled{opacity:.6}
+.fab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));min-height:56px;padding:0 22px;border-radius:999px;border:0;background:var(--acc);color:#fff;font-weight:800;font-size:17px;box-shadow:0 6px 18px rgba(0,0,0,.25);z-index:3}
+
+dialog{border:0;border-radius:20px;padding:0;width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 20px);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+form{padding:20px;display:flex;flex-direction:column;gap:14px}
+form h2{margin:0;font-size:22px}
+label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:15px}
+label small,.hint{font-weight:400;color:var(--mut);font-size:13px}
+input:not([type=radio]):not([type=checkbox]):not([type=file]),select,textarea{min-height:46px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg);font-size:16px;font-weight:400;width:100%}
+textarea{min-height:90px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+fieldset{border:1px solid var(--line);border-radius:14px;padding:12px;margin:0;display:flex;flex-direction:column;gap:10px}
+legend{font-weight:800;padding:0 6px}
+.radio{flex-direction:row;align-items:center;gap:10px;font-weight:400}
+.radio input{width:22px;height:22px}
+.calc{font-size:14px;color:var(--hi);font-weight:600;margin:0}
+.photo{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.photo img{width:88px;height:88px;object-fit:cover;border-radius:12px}
+.err{color:var(--bad);font-size:14px;margin:0;min-height:1em}
+.okmsg{color:var(--ok);font-size:14px;margin:0}
+.foot{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;position:sticky;bottom:0;background:var(--bg);padding-top:8px}
+
+#login{min-height:100dvh;display:grid;place-items:center;background:var(--main);padding:20px}
+#login form{background:var(--bg);border-radius:22px;width:min(420px,100%)}
+#login h1{margin:0;font-size:34px;line-height:1.05}
+</style>
+</head>
+<body>
+
+<div id="login" hidden>
+  <form id="f-login" novalidate>
+    <h1>Mi despensa</h1>
+    <p class="hint" style="margin:0">Entra con el correo y la clave que te dio quien administra la app.</p>
+    <label>Correo<input id="l-email" type="email" autocomplete="username" inputmode="email"></label>
+    <label>Clave<input id="l-pass" type="password" autocomplete="current-password"></label>
+    <p class="err" id="l-err"></p>
+    <button class="btn" id="l-btn">Entrar</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+<header><div class="wrap">
+  <div class="top"><h1>Mi despensa</h1><button class="gear" id="open-set" aria-label="Ajustes y avisos">⚙</button></div>
+  <div class="stats">
+    <div class="stat bad"><b id="n-bad">–</b><span>vencidos o urgentes</span></div>
+    <div class="stat warn"><b id="n-warn">–</b><span>por vencer</span></div>
+    <div class="stat"><b id="n-all">–</b><span>productos</span></div>
+  </div>
+  <p id="note">Cargando…</p>
+</div></header>
+
+<section class="rev wrap" aria-labelledby="rev-h">
+  <h2 id="rev-h">Para revisar</h2>
+  <div id="review" class="list"></div>
+</section>
+
+<div class="bar"><div class="wrap">
+  <div class="chips" id="chips" role="toolbar" aria-label="Secciones"></div>
+  <div class="tools">
+    <input id="q" type="search" placeholder="Buscar producto…" aria-label="Buscar producto">
+    <button class="ghost" id="edit-sec" hidden>Editar sección</button>
+  </div>
+</div></div>
+<main class="wrap" id="main"></main>
+<button class="fab" id="fab">+ Agregar</button>
+</div>
+
+<dialog id="dlg-item">
+<form id="f-item" novalidate>
+  <h2 id="fi-title">Agregar producto</h2>
+  <label>Nombre<input id="f-name" placeholder="Ej.: Porotos, frutillas congeladas"></label>
+  <div class="two">
+    <label>Sección<select id="f-sec"></select></label>
+    <label>Cajón o lugar<select id="f-zone"></select></label>
+  </div>
+  <div class="two">
+    <label>Cantidad<input id="f-qty" type="number" inputmode="decimal" min="0" step="any" value="1"></label>
+    <label>Unidad<select id="f-unit">
+      <option>unid.</option><option>bolsas</option><option>frascos</option><option>paquetes</option><option>latas</option><option>cajas</option><option>potes</option><option>kg</option><option>g</option><option>L</option><option>porciones</option>
+    </select></label>
+  </div>
+  <fieldset>
+    <legend>Fechas</legend>
+    <div class="two">
+      <label>Elaboración <small>opcional</small><input id="f-made" type="date"></label>
+      <label>Vencimiento<input id="f-exp" type="date"></label>
+    </div>
+    <p class="hint" style="margin:0">¿Lo congelaste o envasaste tú y no tiene vencimiento? Pon cuándo lo guardaste y cuánto dura.</p>
+    <div class="two">
+      <label>Guardado o congelado el<input id="f-stored" type="date"></label>
+      <label>Dura aprox.
+        <span class="two"><input id="f-life" type="number" inputmode="numeric" min="0" placeholder="2" aria-label="Duración"><select id="f-lifeu" aria-label="Unidad de duración"><option value="d">días</option><option value="m">meses</option><option value="a" selected>años</option></select></span>
+      </label>
+    </div>
+    <p class="calc" id="f-calc"></p>
+  </fieldset>
+  <fieldset>
+    <legend>Avisos</legend>
+    <label class="radio"><input type="radio" name="al" id="f-al-sec" checked> <span id="f-al-sec-t">Usar los de la sección</span></label>
+    <label class="radio"><input type="radio" name="al" id="f-al-own"> Personalizados para este producto</label>
+    <label id="f-alerts-l" hidden>Avisarme cuando falten (días, separados por coma)<input id="f-alerts" placeholder="60, 30, 7" inputmode="numeric"></label>
+  </fieldset>
+  <div>
+    <span style="font-weight:600;font-size:15px">Foto <small class="hint">opcional</small></span>
+    <div class="photo">
+      <img id="f-prev" alt="Foto del producto" hidden>
+      <input id="f-photo" type="file" accept="image/*" aria-label="Elegir o sacar foto">
+      <button type="button" class="ghost" id="f-rmphoto" hidden>Quitar foto</button>
+    </div>
+  </div>
+  <label>Notas <small>opcional</small><textarea id="f-notes" placeholder="Ej.: frasco azul, comprar más"></textarea></label>
+  <p class="err" id="f-err"></p>
+  <div class="foot">
+    <button type="button" class="btn del" id="f-del" hidden>Eliminar</button>
+    <span class="btns" style="margin-inline-start:auto">
+      <button type="button" class="btn alt" id="f-cancel">Cancelar</button>
+      <button type="submit" class="btn" id="f-save">Guardar</button>
+    </span>
+  </div>
+</form>
+</dialog>
+
+<dialog id="dlg-sec">
+<form id="f-secf" novalidate>
+  <h2 id="fs-title">Nueva sección</h2>
+  <label>Nombre<input id="s-name" placeholder="Ej.: Congeladora de la despensa, Legumbres"></label>
+  <label>Cajones o lugares <small>uno por línea</small><textarea id="s-zones" placeholder="Cajón de arriba&#10;Cajón 2&#10;Puerta"></textarea></label>
+  <label>Avisos de toda la sección <small>días antes del vencimiento, separados por coma</small><input id="s-alerts" placeholder="60, 30" inputmode="numeric"></label>
+  <p class="err" id="s-err"></p>
+  <div class="foot">
+    <button type="button" class="btn del" id="s-del" hidden>Eliminar sección</button>
+    <span class="btns" style="margin-inline-start:auto">
+      <button type="button" class="btn alt" id="s-cancel">Cancelar</button>
+      <button type="submit" class="btn">Guardar</button>
+    </span>
+  </div>
+</form>
+</dialog>
+
+<dialog id="dlg-set">
+<form id="f-set" novalidate>
+  <h2>Ajustes</h2>
+  <p class="hint" style="margin:0" id="set-user"></p>
+  <fieldset>
+    <legend>Avisos en este celular</legend>
+    <p class="hint" style="margin:0">Te llega un aviso cuando un producto llega a uno de sus días de aviso, y un resumen los lunes y jueves en la tarde.</p>
+    <p class="hint" id="ios-tip" hidden style="margin:0"><b>En iPhone:</b> primero abre esta página en Safari, toca Compartir → "Agregar a pantalla de inicio" y abre la app desde ese ícono. Ahí aparece el botón para activar avisos (requiere iOS 16.4 o más nuevo).</p>
+    <p class="okmsg" id="push-state"></p>
+    <div class="btns">
+      <button type="button" class="btn" id="push-on">Activar avisos</button>
+      <button type="button" class="btn alt" id="push-test" hidden>Enviar aviso de prueba</button>
+      <button type="button" class="btn alt" id="push-off" hidden>Desactivar</button>
+    </div>
+  </fieldset>
+  <p class="err" id="set-err"></p>
+  <div class="foot">
+    <button type="button" class="btn del" id="logout">Cerrar sesión</button>
+    <button type="button" class="btn alt" id="set-close">Cerrar</button>
+  </div>
+</form>
+</dialog>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
