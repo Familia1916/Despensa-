@@ -72,6 +72,10 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 
 ## Olvidé mi clave
 
+**Código de desbloqueo (lo más fácil, no necesita correo):** el administrador le pide a Claude, o ejecuta en el SQL Editor de Supabase, `select admin_reset_code('correo@ejemplo.cl');`. Sale un código de 6 dígitos que sirve una vez, dura 30 minutos y se anula después de 5 intentos fallidos. La persona toca "Olvidé mi clave" → "Ya tengo un código", escribe el código y su clave nueva. Nadie más ve la clave: Supabase la guarda cifrada.
+
+**Código por correo:**
+
 En la pantalla de entrada, "Olvidé mi clave" manda un correo con un código de 6 dígitos para crear una clave nueva. También funciona si el correo trae un enlace en vez del código.
 
 Para que llegue a cualquier correo hace falta configurar en Supabase (Authentication):

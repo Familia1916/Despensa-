@@ -1,5 +1,5 @@
 // Service worker: avisos push y funcionamiento básico sin conexión.
-const CACHE = 'despensa-v15';
+const CACHE = 'despensa-v16';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'lib/supabase.js?v=2.119.2'];
 
 self.addEventListener('install', e => {

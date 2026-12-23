@@ -555,12 +555,14 @@ function showReset(mode) {
   resetting = true; $('f-login').hidden = true; $('f-reset').hidden = false; $('r-err').textContent = '';
   const link = mode === 'link';
   $('r-email-l').hidden = $('r-send').hidden = link; $('r-code-l').hidden = link;
-  $('r-step2').hidden = !link && mode !== 'code';
-  $('r-send').textContent = mode === 'code' ? 'Mandar otro código' : 'Enviarme el código'; $('r-send').className = mode === 'code' ? 'ghost' : 'btn';
-  if (mode === 'code') $('r-step2').after($('r-send'));
-  $('r-hint').textContent = link ? 'Escribe tu clave nueva.' : mode === 'code'
-    ? 'Te mandamos un correo. Escribe aquí el código que trae (revisa también Spam). Si en vez de código trae un enlace, ábrelo en este celular.'
-    : 'Escribe tu correo y te mandamos un código para crear una clave nueva.';
+  $('r-have').hidden = link || mode !== 'email';
+  $('r-step2').hidden = mode === 'email';
+  $('r-send').textContent = mode === 'mail' ? 'Mandar otro código al correo' : 'Mandarme un código al correo';
+  if (mode !== 'email') $('r-step2').after($('r-send')); else $('r-have').after($('r-send'));
+  $('r-hint').textContent = link ? 'Escribe tu clave nueva.'
+    : mode === 'mail' ? 'Te mandamos un correo. Escribe aquí el código que trae (revisa también Spam). Si en vez de código trae un enlace, ábrelo en este celular.'
+    : mode === 'code' ? 'Escribe el código de desbloqueo que te dieron y tu clave nueva. Sirve una sola vez y dura 30 minutos.'
+    : 'Escribe tu correo. Si quien administra la app te dio un código de desbloqueo, toca "Ya tengo un código". Si no, te podemos mandar uno al correo.';
 }
 $('l-forgot').addEventListener('click', () => { $('r-email').value = $('l-email').value.trim(); showReset('email'); $('r-email').focus(); });
 $('r-back').addEventListener('click', async () => {
@@ -580,6 +582,10 @@ $('r-send').addEventListener('click', async () => {
       : 'No se pudo mandar el correo: ' + error.message;
     return;
   }
+  showReset('mail'); $('r-code').focus();
+});
+$('r-have').addEventListener('click', () => {
+  if (!/^\S+@\S+\.\S+$/.test($('r-email').value.trim())) { $('r-err').textContent = 'Escribe tu correo.'; return; }
   showReset('code'); $('r-code').focus();
 });
 $('r-save').addEventListener('click', async () => {
@@ -590,6 +596,19 @@ $('r-save').addEventListener('click', async () => {
   if (pass !== $('r-pass2').value) { $('r-err').textContent = 'Las claves no coinciden.'; return; }
   $('r-save').disabled = true;
   if (viaCode) {
+    // Primero como código de desbloqueo de la familia; si no, como código que llegó al correo
+    let ok = false;
+    try {
+      const r = await fetch(C.SUPABASE_URL + '/functions/v1/clave', {method: 'POST', headers: {'Content-Type': 'application/json', apikey: C.SUPABASE_ANON_KEY},
+        body: JSON.stringify({email, code, password: pass})});
+      ok = r.ok;
+    } catch (e) {}
+    if (ok) {
+      const s = await sb.auth.signInWithPassword({email, password: pass});
+      $('r-save').disabled = false;
+      if (s.error) { $('r-err').textContent = 'La clave se cambió, pero no se pudo entrar. Vuelve atrás y entra con la clave nueva.'; return; }
+      resetting = false; toast('Clave cambiada'); enter(s.data.user); return;
+    }
     const v = await sb.auth.verifyOtp({email, token: code, type: 'recovery'});
     if (v.error) { $('r-save').disabled = false; $('r-err').textContent = 'El código no sirve o ya venció. Pide uno nuevo.'; return; }
   }
