@@ -116,7 +116,14 @@ header{background:var(--main);color:#fff;padding:calc(10px + env(safe-area-inset
 .shop,.manual{display:grid;gap:10px;align-items:center;padding:8px 8px 8px 14px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);min-height:56px}
 .shop{grid-template-columns:minmax(0,1fr) auto}
 .shop b,.manual b{overflow-wrap:anywhere;font-weight:650}
-.manual{grid-template-columns:auto minmax(0,1fr) auto}
+.manual{grid-template-columns:auto minmax(0,1fr) auto auto}
+.manual.done{background:color-mix(in srgb,var(--ok-bg) 60%,var(--card))}
+.stock{display:block;font-size:12.5px;color:var(--mut);margin:2px 0 0;line-height:1.3}
+.stock .bad{color:var(--bad);font-weight:700}.stock .warn{color:var(--warn);font-weight:700}
+p.stock{margin:8px 2px 0;font-size:13.5px}
+.sug{display:flex;gap:6px;flex-wrap:wrap}
+.sug button{min-height:38px;border-radius:999px;border:1px dashed var(--line);background:var(--card);padding:0 12px;font-size:13.5px;font-weight:600}
+.sug button small{font-weight:700;margin-inline-start:4px}
 .manual input{width:24px;height:24px;margin:0;accent-color:var(--main)}
 .manual.done b{text-decoration:line-through;color:var(--mut)}
 .addrow{display:flex;flex-direction:row;gap:8px;margin-top:14px;padding:0}
@@ -242,12 +249,14 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 <section id="pane-shop" class="wrap pane" hidden aria-label="Compras">
   <div class="sechead"><h2>Lista de compras</h2><button class="mini" id="shop-copy">Copiar lista</button></div>
   <form class="addrow" id="f-shop" novalidate>
-    <input id="shop-new" placeholder="Agregar algo: pan, detergente…" aria-label="Agregar a la lista" autocomplete="off">
+    <input id="shop-new" list="names" placeholder="Agregar: tomates, pan, detergente…" aria-label="Agregar a la lista" autocomplete="off">
     <button class="btn">Agregar</button>
   </form>
+  <p class="stock" id="shop-hint" hidden></p>
   <div id="shop-manual"></div>
   <div id="shop"></div>
-  <p class="hint" style="margin:14px 0 0">Lo que llega a cantidad 0 en el inventario aparece aquí solo. "Lo compré" lo repone con fechas nuevas.</p>
+  <div id="shop-sug"></div>
+  <p class="hint" style="margin:14px 0 0">Marca lo que vas echando al carro. Al llegar a casa, toca "Guardar" en cada uno para pasarlo al inventario con su fecha y lugar.</p>
 </section>
 
 
@@ -429,8 +438,8 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 </form>
 </dialog>
 
-<script src="config.js?v=11" defer></script>
+<script src="config.js?v=12" defer></script>
 <script src="lib/supabase.js?v=2.119.2" defer></script>
-<script src="app.js?v=11" defer></script>
+<script src="app.js?v=12" defer></script>
 </body>
 </html>

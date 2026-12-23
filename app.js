@@ -93,7 +93,7 @@ function buildRow(it, showSec) {
   return `<div class="row ${st.k}" data-id="${esc(it.id)}">
     <button class="thumb" data-open aria-label="Abrir ${esc(it.name)}" tabindex="-1">${img}</button>
     <button class="info" data-open><b>${esc(it.name)}</b>${meta}</button>
-    <div class="qty"><button data-d="-1" aria-label="Quitar uno">−</button><span data-qopen role="button" tabindex="0" aria-label="Cambiar cantidad"><b>${esc(fmtQ(it.qty))}</b>${esc(it.unit||'')}</span><button data-d="1" aria-label="Agregar uno">+</button></div>
+    <div class="qty"><button data-d="-1" aria-label="Quitar uno">−</button><span data-qopen role="button" tabindex="0" aria-label="Cambiar cantidad"><b>${esc(fmtQ(it.qty))}</b>${esc(unitLabel(it.qty, it.unit))}</span><button data-d="1" aria-label="Agregar uno">+</button></div>
   </div>`;
 }
 // "3 días", "Vence hoy", "Vencido", "5 meses"
@@ -190,17 +190,42 @@ function renderDue() {
 
 // Vista "Compras": lo que está en cantidad 0
 function shopItems() { return items.filter(it => Number(it.qty) <= 0).sort((a, b) => (secOf(a)?.order ?? 99) - (secOf(b)?.order ?? 99) || byName(a, b)); }
+// ¿Cuánto tengo ya de esto? Busca en el inventario por nombre (sin tildes; "tomate" encuentra "Tomates")
+const stem = x => norm(x).trim().replace(/(es|s)$/, '');
+function sameThing(a, b) { const x = stem(a), y = stem(b); return x.length >= 2 && y.length >= 2 && (x.includes(y) || y.includes(x)); }
+function matchStock(name) { return items.filter(it => Number(it.qty) > 0 && sameThing(name, it.name)); }
+// "1 bolsa", "2 bolsas"
+const ONE = {bolsas: 'bolsa', frascos: 'frasco', paquetes: 'paquete', latas: 'lata', cajas: 'caja', potes: 'pote', porciones: 'porción'};
+const unitLabel = (q, u) => (Number(q) === 1 && ONE[u]) || u || '';
+function stockHTML(name) {
+  const m = matchStock(name);
+  if (!m.length) return 'No tienes en el inventario';
+  const byUnit = {};
+  for (const it of m) byUnit[it.unit || 'unid.'] = (byUnit[it.unit || 'unid.'] || 0) + (Number(it.qty) || 0);
+  const total = Object.entries(byUnit).map(([u, q]) => fmtQ(q) + ' ' + unitLabel(q, u)).join(' y ');
+  const dated = m.map(it => status(it)).filter(st => st.n != null).sort((a, b) => a.n - b.n)[0];
+  let when = '';
+  if (dated) when = dated.n < 0 ? ' · <span class="bad">uno ya venció</span>'
+    : ' · <span class="' + (dated.k === 'bad' ? 'bad' : dated.k === 'warn' ? 'warn' : '') + '">' + (dated.n === 0 ? 'uno vence hoy' : 'vence en ' + short(dated.n).toLowerCase()) + '</span>';
+  return 'Tienes ' + esc(total) + when;
+}
 function renderShop() {
-  if (!loaded) { $('shop').innerHTML = ''; $('shop-manual').innerHTML = ''; return; }
+  if (!loaded) { $('shop').innerHTML = ''; $('shop-manual').innerHTML = ''; $('shop-sug').innerHTML = ''; return; }
   const list = shopItems();
   const man = [...shopping].sort((a, b) => a.done - b.done || String(a.created_at).localeCompare(String(b.created_at)));
   const done = man.filter(x => x.done).length;
   $('shop-manual').innerHTML = man.length ? '<div class="list" style="margin-top:12px">' + man.map(x => `<label class="manual${x.done ? ' done' : ''}" data-sid="${esc(x.id)}">
-      <input type="checkbox" ${x.done ? 'checked' : ''} aria-label="Marcar ${esc(x.name)} como comprado"><b>${esc(x.name)}</b>
+      <input type="checkbox" ${x.done ? 'checked' : ''} aria-label="${esc(x.name)} en el carro"><span><b>${esc(x.name)}</b><span class="stock">${stockHTML(x.name)}</span></span>
+      <button type="button" class="mini${x.done ? ' go' : ''}" data-sstore aria-label="Guardar ${esc(x.name)} en el inventario">Guardar</button>
       <button type="button" class="mini" data-sdel aria-label="Quitar ${esc(x.name)}">✕</button></label>`).join('') + '</div>'
-    + (done ? `<div class="btns" style="margin-top:8px"><button class="mini" id="shop-clear">Borrar los ${done} marcados</button></div>` : '') : '';
+    + (done ? `<div class="btns" style="margin-top:8px"><button class="mini" id="shop-clear">${done === 1 ? 'Quitar el marcado sin guardarlo' : 'Quitar los ' + done + ' marcados sin guardarlos'}</button></div>` : '') : '';
+  // Sugerencias: lo que está por vencer o vencido y aún no está en la lista
+  const sug = items.map(it => [it, status(it)]).filter(([it, st]) => (st.k === 'bad' || st.k === 'warn') && !man.some(x => !x.done && sameThing(x.name, it.name)))
+    .sort((a, b) => a[1].n - b[1].n).filter(([it], i, arr) => arr.findIndex(([x]) => norm(x.name) === norm(it.name)) === i).slice(0, 10);
+  $('shop-sug').innerHTML = sug.length ? '<div class="grp" style="margin-top:22px">Te conviene reponer<small>por vencer</small></div><div class="sug">'
+    + sug.map(([it, st]) => `<button type="button" data-sadd="${esc(it.name)}">+ ${esc(it.name)}<small class="pill ${st.k}">${short(st.n)}</small></button>`).join('') + '</div>' : '';
   $('shop-copy').hidden = !list.length && !man.some(x => !x.done);
-  $('shop').innerHTML = list.length ? '<div class="list" style="margin-top:14px">' + list.map(it => `<div class="shop" data-id="${esc(it.id)}">
+  $('shop').innerHTML = list.length ? '<div class="grp" style="margin-top:22px">Se acabaron<small>' + list.length + '</small></div><div class="list">' + list.map(it => `<div class="shop" data-id="${esc(it.id)}">
       <div><b>${esc(it.name)}</b><span class="sub">${esc([secOf(it)?.name, it.zone].filter(Boolean).join(' · '))}</span></div>
       <div class="btns"><button class="mini go" data-bought>Lo compré</button><button class="mini" data-remove aria-label="Quitar ${esc(it.name)} de la lista">Quitar</button></div>
     </div>`).join('') + '</div>'
@@ -486,7 +511,7 @@ document.addEventListener('click', async e => {
 $('q').addEventListener('input', render);
 $('sort').addEventListener('change', () => { sortMode = $('sort').value; try { localStorage.setItem('despensa-sort', sortMode); } catch (e) {} render(); });
 $('shop-copy').addEventListener('click', async e => {
-  const names = [...shopping.filter(x => !x.done).map(x => x.name), ...shopItems().map(it => it.name)];
+  const names = [...shopping.filter(x => !x.done).map(x => x.name), ...shopItems().filter(it => !shopping.some(x => norm(x.name) === norm(it.name))).map(it => it.name)];
   const txt = 'Lista de compras (' + (home?.name || 'Mi despensa') + '):\n' + names.map(n => '- ' + n).join('\n');
   try { await navigator.clipboard.writeText(txt); e.currentTarget.textContent = 'Copiada'; } catch (x) { toast('No se pudo copiar en este navegador'); }
 });
@@ -542,7 +567,8 @@ function calc() {
 let restock = false;
 function openItem(it, opts = {}) {
   editing = it; restock = !!opts.restock; photoFile = null; photoPath = it?.photo || null;
-  $('fi-title').textContent = restock ? 'Lo compré: ' + it.name : it ? 'Editar producto' : 'Agregar producto';
+  if (!opts.name) shopFrom = null;
+  $('fi-title').textContent = restock ? 'Lo compré: ' + it.name : opts.name ? 'Guardar compra: ' + opts.name : it ? 'Editar producto' : 'Agregar producto';
   const secs = sortedSecs();
   $('f-sec').innerHTML = secs.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
   $('f-sec').value = it?.section && secOf(it) ? it.section : (cur !== 'all' && secs.some(s => s.id === cur) ? cur : secs[0]?.id);
@@ -566,6 +592,12 @@ function openItem(it, opts = {}) {
   const stNow = it && !restock ? status(it).k : '';
   $('f-check').hidden = !(stNow === 'bad' || stNow === 'warn');
   $('f-more-box').open = !!(it && !restock && (it.made || it.notes || it.photo || Array.isArray(it.alerts)));
+  if (opts.name) {
+    $('f-name').value = opts.name;
+    $('f-name').dispatchEvent(new Event('input'));       // copia sección, cajón y duración si ya lo has tenido
+    $('f-more').hidden = true;
+    if (!$('f-meta').textContent.startsWith('Datos copiados')) $('f-meta').textContent = 'Elige dónde lo vas a guardar y su fecha.';
+  }
   secAlertText(); calc(); $('dlg-item').showModal();
 }
 function showPrev(src) { $('f-prev').hidden = !src; if (src) $('f-prev').src = src; $('f-rmphoto').hidden = !src && !photoPath; }
@@ -594,7 +626,8 @@ $('f-today').addEventListener('click', () => { $('f-stored').value = ymd(today()
 $('f-name').addEventListener('input', () => {
   if (editing) return;
   const n = norm($('f-name').value.trim()); if (!n) return;
-  const prev = items.filter(it => norm(it.name) === n).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
+  let prev = items.filter(it => norm(it.name) === n).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
+  if (!prev && shopFrom) prev = matchStock($('f-name').value)[0];   // desde la lista: "tomate" sirve para "Tomates"
   if (!prev) return;
   if (prev.section && sections.some(x => x.id === prev.section)) { $('f-sec').value = prev.section; fillZones(prev.section, prev.zone); secAlertText(); }
   $('f-unit').value = prev.unit || 'unid.';
@@ -649,7 +682,12 @@ async function saveItem(more) {
     // se refleja al tiro en pantalla, haya o no señal
     const local = fromItem({...row, id, updated_at: row.updated_at}); local.photo = row.photo;
     const ix = items.findIndex(x => x.id === id); if (ix >= 0) items[ix] = local; else items.push(local);
-    lastAct = new Date(); lastBy = myName; saveCache(); fillNames(); setNote(); render();
+    lastAct = new Date(); lastBy = myName;
+    if (shopFrom && !editing) {          // venía de la lista de compras: se saca de la lista
+      const sid = shopFrom.id; shopping = shopping.filter(r => r.id !== sid); shopFrom = null;
+      write({t: 'shopping', k: 'delete', id: sid}); toast(name + ' guardado en el inventario');
+    }
+    saveCache(); fillNames(); setNote(); render();
     if (more) {
       // Deja sección, cajón, unidad y fechas para cargar rápido el siguiente
       toast(name + ' guardado');
@@ -742,12 +780,21 @@ $('push-test').addEventListener('click', async () => {
 });
 
 // ---------- compras escritas a mano ----------
+function addToList(name) {
+  name = String(name || '').trim().slice(0, 80); if (!name) return;
+  if (shopping.some(x => !x.done && sameThing(x.name, name))) { toast(name + ' ya está en la lista'); return; }
+  const row = {id: newId(), name, done: false, created_by: myName || null, created_at: new Date().toISOString()};
+  shopping.push(row); render(); saveCache();
+  write({t: 'shopping', k: 'insert', id: row.id, row: {id: row.id, name, created_by: row.created_by}});
+}
+$('shop-new').addEventListener('input', () => {
+  const v = $('shop-new').value.trim();
+  $('shop-hint').hidden = v.length < 2; if (v.length >= 2) $('shop-hint').innerHTML = stockHTML(v);
+});
+let shopFrom = null;   // entrada de la lista que se está guardando en el inventario
 $('f-shop').addEventListener('submit', e => {
   e.preventDefault();
-  const name = $('shop-new').value.trim().slice(0, 80); if (!name) return;
-  const row = {id: newId(), name, done: false, created_by: myName || null, created_at: new Date().toISOString()};
-  shopping.push(row); $('shop-new').value = ''; render(); saveCache();
-  write({t: 'shopping', k: 'insert', id: row.id, row: {id: row.id, name, created_by: row.created_by}});
+  addToList($('shop-new').value); $('shop-new').value = ''; $('shop-hint').hidden = true;
 });
 $('pane-shop').addEventListener('change', e => {
   const l = e.target.closest('[data-sid]'); if (!l || e.target.type !== 'checkbox') return;
@@ -756,6 +803,14 @@ $('pane-shop').addEventListener('change', e => {
   write({t: 'shopping', k: 'update', id: x.id, row: {done: x.done}});
 });
 $('pane-shop').addEventListener('click', e => {
+  const add = e.target.closest('[data-sadd]');
+  if (add) { addToList(add.dataset.sadd); return; }
+  const st = e.target.closest('[data-sstore]');
+  if (st) {
+    e.preventDefault();
+    const x = shopping.find(r => r.id === st.closest('[data-sid]').dataset.sid); if (!x) return;
+    shopFrom = x; openItem(null, {name: x.name}); return;
+  }
   const del = e.target.closest('[data-sdel]');
   if (del) { e.preventDefault(); const id = del.closest('[data-sid]').dataset.sid; shopping = shopping.filter(r => r.id !== id); render(); saveCache(); write({t: 'shopping', k: 'delete', id}); return; }
   if (e.target.closest('#shop-clear')) { const ids = shopping.filter(r => r.done).map(r => r.id); shopping = shopping.filter(r => !r.done); render(); saveCache(); ids.forEach(id => write({t: 'shopping', k: 'delete', id})); }
