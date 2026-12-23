@@ -136,6 +136,17 @@ p.stock{margin:8px 2px 0;font-size:13.5px}
 
 /* ---------- diálogos: hoja inferior en el celular ---------- */
 dialog{border:0;border-radius:22px;padding:0;width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 20px);background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.settop{display:flex;align-items:center;gap:6px}.settop h2{outline:none}
+.back{border:0;background:var(--soft,#eef3f3);color:var(--ink);width:40px;height:40px;border-radius:12px;font-size:26px;line-height:1;flex:none}
+.menu{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.menu>button{display:flex;align-items:center;gap:10px;justify-content:space-between;text-align:start;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);padding:14px;font:inherit;font-weight:700;min-height:60px}
+.menu>button:first-child{border-top:0}
+.menu>button::after{content:"›";color:var(--mut);font-size:24px;font-weight:400}
+.menu>button span{display:flex;flex-direction:column;gap:2px}
+.menu>button small{font-weight:400;color:var(--mut);font-size:13.5px}
+.menu>button:active{background:color-mix(in srgb,var(--line) 50%,transparent)}
+.chk{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-weight:600}.chk input{width:22px;height:22px;min-height:0;margin:1px 0 0;flex:none}
+.panel{display:flex;flex-direction:column;gap:12px}
 dialog::backdrop{background:rgba(5,15,15,.5)}
 dialog[open]{animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(24px);opacity:.4}}
@@ -243,7 +254,7 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 
 <div id="app" hidden>
 <header><div class="wrap">
-  <div class="top"><h1 style="margin:0;min-width:0;font-size:inherit"><button class="homebtn" id="home-btn" aria-label="Cambiar de hogar">Mi despensa</button></h1></div>
+  <div class="top"><h1 style="margin:0;min-width:0;font-size:inherit"><button class="homebtn" id="home-btn" aria-label="Mis casas">Mi despensa</button></h1></div>
   <div class="stats">
     <button class="stat bad" data-tab="due"><b id="n-bad">–</b><span>urgentes</span></button>
     <button class="stat warn" data-tab="due"><b id="n-warn">–</b><span>por vencer</span></button>
@@ -402,37 +413,37 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 
 <dialog id="dlg-set">
 <form id="f-set" novalidate>
-  <h2>Ajustes</h2>
+  <div class="settop"><button type="button" class="back" id="set-back" hidden aria-label="Volver a Ajustes">‹</button><h2 id="set-title" tabindex="-1" autofocus>Ajustes</h2></div>
   <p class="hint" style="margin:0" id="set-user"></p>
-  <fieldset>
-    <legend>Tu nombre</legend>
+  <div class="menu" id="set-menu">
+    <button type="button" data-panel="p-name"><span>Tu nombre<small id="m-name"></small></span></button>
+    <button type="button" id="set-homes"><span>Mis casas<small>Cambiar de casa, crear una nueva o unirte con un código</small></span></button>
+    <button type="button" data-panel="p-share"><span>Compartir esta casa<small id="m-share"></small></span></button>
+    <button type="button" data-panel="p-push"><span>Avisos<small id="m-push"></small></span></button>
+    <button type="button" id="open-trash"><span>Papelera<small>Recupera lo que eliminaste en los últimos 30 días</small></span></button>
+    <button type="button" id="backup"><span>Descargar respaldo<small>Excel con todo el inventario de esta casa</small></span></button>
+  </div>
+  <section class="panel" id="p-name" data-title="Tu nombre" hidden>
     <p class="hint" style="margin:0">Aparece en "última actualización por…". Si comparten una sola cuenta, pon el nombre de la casa.</p>
     <label>Nombre<input id="set-name" maxlength="40" placeholder="Ej.: Casa, Esteban"></label>
-    <div class="btns"><button type="button" class="btn alt" id="set-name-save">Guardar nombre</button></div>
-  </fieldset>
-  <fieldset>
-    <legend>Hogar</legend>
+    <div class="btns"><button type="button" class="btn" id="set-name-save">Guardar nombre</button></div>
+  </section>
+  <section class="panel" id="p-share" data-title="Compartir esta casa" hidden>
     <p style="margin:0" id="set-home"></p>
-    <p class="hint" style="margin:0">Para que alguien vea y edite este mismo inventario: que se cree su cuenta en la app y escriba este código en "Unirme a un hogar".</p>
-    <div class="btns"><button type="button" class="btn alt" id="copy-code">Copiar código</button><button type="button" class="btn alt" id="set-homes">Mis hogares</button></div>
-    <label>Hora de los avisos de este hogar<select id="set-hour"></select></label>
-  </fieldset>
-  <fieldset>
-    <legend>Datos</legend>
-    <div class="btns"><button type="button" class="btn alt" id="open-trash">Papelera</button><button type="button" class="btn alt" id="backup">Descargar respaldo (Excel)</button></div>
-    <p class="hint" style="margin:0">Lo eliminado se puede recuperar durante 30 días desde la Papelera.</p>
-  </fieldset>
-  <fieldset>
-    <legend>Avisos en este celular</legend>
-    <p class="hint" style="margin:0">Te llega un aviso cuando un producto llega a uno de sus días de aviso, y un resumen los lunes y jueves, de todos tus hogares.</p>
+    <p class="hint" style="margin:0">Para que alguien vea y edite este mismo inventario: que se cree su cuenta en la app y escriba este código en Ajustes → Mis casas → "Unirme".</p>
+    <div class="btns"><button type="button" class="btn" id="copy-code">Enviar invitación</button></div>
+  </section>
+  <section class="panel" id="p-push" data-title="Avisos" hidden>
+    <label>Hora de los avisos de esta casa<select id="set-hour"></select></label>
+    <p class="hint" style="margin:0">Te llega un aviso cuando un producto llega a uno de sus días de aviso, y un resumen los lunes y jueves, de todas tus casas.</p>
     <p class="hint" id="ios-tip" hidden style="margin:0"><b>En iPhone:</b> primero abre esta página en Safari, toca Compartir → "Agregar a pantalla de inicio" y abre la app desde ese ícono. Ahí aparece el botón para activar avisos (requiere iOS 16.4 o más nuevo).</p>
     <p class="okmsg" id="push-state"></p>
     <div class="btns">
-      <button type="button" class="btn" id="push-on">Activar avisos</button>
+      <button type="button" class="btn" id="push-on">Activar avisos en este celular</button>
       <button type="button" class="btn alt" id="push-test" hidden>Enviar aviso de prueba</button>
       <button type="button" class="btn alt" id="push-off" hidden>Desactivar</button>
     </div>
-  </fieldset>
+  </section>
   <p class="err" id="set-err"></p>
   <div class="foot">
     <button type="button" class="btn del" id="logout">Cerrar sesión</button>
@@ -443,18 +454,22 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 
 <dialog id="dlg-homes">
 <form novalidate onsubmit="return false">
-  <h2>Mis hogares</h2>
+  <h2 tabindex="-1" autofocus>Mis casas</h2>
   <div class="homes" id="homes-list"></div>
   <fieldset>
-    <legend>Agregar otro hogar</legend>
+    <legend>Crear una casa nueva</legend>
     <label>Nombre<input id="nh-name" placeholder="Ej.: Casa La Serena"></label>
-    <button type="button" class="btn" id="nh-create">Crear hogar</button>
-    <label>O únete con un código<input id="nh-code" placeholder="Ej.: A1B2C3" autocapitalize="characters" maxlength="6"></label>
+    <label class="chk" id="nh-copy-l"><input type="checkbox" id="nh-copy" checked> <span id="nh-copy-t">Copiar las secciones y cajones de esta casa (sin los productos)</span></label>
+    <button type="button" class="btn" id="nh-create">Crear casa</button>
+  </fieldset>
+  <fieldset>
+    <legend>Unirme a la casa de alguien</legend>
+    <label>Código que aparece en su Ajustes<input id="nh-code" placeholder="Ej.: A1B2C3" autocapitalize="characters" maxlength="6"></label>
     <button type="button" class="btn alt" id="nh-join">Unirme</button>
   </fieldset>
   <p class="err" id="nh-err"></p>
   <div class="foot">
-    <button type="button" class="btn del" id="nh-leave">Salir de este hogar</button>
+    <button type="button" class="btn del" id="nh-leave">Salir de esta casa</button>
     <button type="button" class="btn alt" id="nh-close">Cerrar</button>
   </div>
 </form>
@@ -472,8 +487,8 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 </form>
 </dialog>
 
-<script src="config.js?v=16" defer></script>
+<script src="config.js?v=17" defer></script>
 <script src="lib/supabase.js?v=2.119.2" defer></script>
-<script src="app.js?v=16" defer></script>
+<script src="app.js?v=17" defer></script>
 </body>
 </html>

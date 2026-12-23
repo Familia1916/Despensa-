@@ -495,7 +495,7 @@ async function pickHome(fn, arg, btn) {
   $('h-err').textContent = ''; btn.disabled = true;
   const { data, error } = await sb.rpc(fn, arg);
   btn.disabled = false;
-  if (error) { $('h-err').textContent = /no encontrado/i.test(error.message) ? 'No existe un hogar con ese código.' : 'No se pudo: ' + error.message; return; }
+  if (error) { $('h-err').textContent = /no encontrado/i.test(error.message) ? 'No existe una casa con ese código.' : 'No se pudo: ' + error.message; return; }
   home = Array.isArray(data) ? data[0] : data;
   await loadHomes().catch(() => { homes = [home]; });
   $('hogar').hidden = true; openApp();
@@ -654,7 +654,8 @@ $('shop-copy').addEventListener('click', async e => {
   const names = [...shopping.filter(x => !x.done && (!store || !x.store || x.store === store)).map(x => x.name + (x.brand ? ' (' + x.brand + ')' : '')),
     ...shopItems().filter(it => !shopping.some(x => sameThing(x.name, it.name))).map(it => it.name + (it.brand ? ' (' + it.brand + ')' : ''))];
   const txt = 'Lista de compras' + (store ? ' · ' + store : '') + ' (' + (home?.name || 'Mi despensa') + '):\n' + names.map(n => '- ' + n).join('\n');
-  try { await navigator.clipboard.writeText(txt); e.currentTarget.textContent = 'Copiada'; } catch (x) { toast('No se pudo copiar en este navegador'); }
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(txt); b.textContent = 'Copiada'; } catch (x) { toast('No se pudo copiar en este navegador'); }
 });
 // Eliminar = mandar a la papelera (30 días). Deshacer al tiro o recuperar desde Ajustes → Papelera
 function removeItem(it) {
@@ -896,15 +897,63 @@ async function refreshPush() {
   $('push-on').hidden = !!sub; $('push-test').hidden = !sub; $('push-off').hidden = !sub;
   $('push-state').textContent = sub ? 'Avisos activados en este celular.' : (Notification.permission === 'denied' ? 'Los avisos están bloqueados para esta app en los ajustes del celular.' : '');
 }
-$('open-set').addEventListener('click', () => { $('set-user').textContent = 'Conectado como ' + (me?.email || ''); $('set-name').value = myName; $('set-home').innerHTML = '<b>' + esc(home?.name) + '</b> · Código: <b>' + esc(home?.code) + '</b>'; $('set-hour').value = home?.notify_hour ?? 19; refreshPush().catch(() => {}); $('dlg-set').showModal(); });
+// Ajustes: primero un menú; cada opción abre su panel (sin abrir el teclado de entrada)
+function setPanel(id) {
+  $('set-menu').hidden = !!id; $('set-back').hidden = !id; $('logout').hidden = !!id; $('set-err').textContent = '';
+  document.querySelectorAll('#f-set .panel').forEach(x => x.hidden = x.id !== id);
+  $('set-title').textContent = id ? $(id).dataset.title : 'Ajustes';
+  $('set-user').hidden = !!id;
+}
+function setSummary() {
+  $('m-name').textContent = myName || 'Sin nombre';
+  $('m-share').textContent = 'Código de ' + (home?.name || 'esta casa') + ': ' + (home?.code || '');
+  const h = home?.notify_hour ?? 19;
+  $('m-push').textContent = 'A las ' + String(h).padStart(2, '0') + ':00' + ($('push-off').hidden ? ' · desactivados en este celular' : ' · activados en este celular');
+}
+$('open-set').addEventListener('click', () => {
+  $('set-user').textContent = 'Conectado como ' + (me?.email || ''); $('set-name').value = myName;
+  $('set-home').innerHTML = '<b>' + esc(home?.name) + '</b> · Código: <b>' + esc(home?.code) + '</b>'; $('set-hour').value = home?.notify_hour ?? 19;
+  setPanel(null); setSummary(); refreshPush().then(setSummary).catch(() => {}); $('dlg-set').showModal();
+});
+$('set-menu').addEventListener('click', e => { const b = e.target.closest('[data-panel]'); if (b) { setPanel(b.dataset.panel); $('set-title').focus(); } });
+$('set-back').addEventListener('click', () => { setPanel(null); setSummary(); });
 $('set-close').addEventListener('click', () => $('dlg-set').close());
-$('set-name-save').addEventListener('click', async e => {
-  const n = $('set-name').value.trim().slice(0, 40); if (!n) return;
+$('set-name-save').addEventListener('click', async () => {
+  const n = $('set-name').value.trim().slice(0, 40); if (!n) { $('set-err').textContent = 'Escribe un nombre.'; return; }
   const { error } = await sb.from('members').update({display_name: n}).eq('user_id', me.id);
   if (error) { $('set-err').textContent = 'No se pudo guardar el nombre: ' + error.message; return; }
-  myName = n; e.currentTarget.textContent = 'Guardado';
+  myName = n; toast('Nombre guardado'); setPanel(null); setSummary();
 });
-$('copy-code').addEventListener('click', async e => { try { await navigator.clipboard.writeText(home.code); e.currentTarget.textContent = 'Copiado'; } catch (x) { e.currentTarget.textContent = home.code; } });
+// El botón "atrás" del celular cierra la ventana abierta en vez de salir de la app; tocar fuera cierra los menús
+(() => {
+  let pending = null;
+  const sm = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    sm.call(this);
+    if (pending) { clearTimeout(pending); pending = null; } else { try { history.pushState({dlg: 1}, ''); } catch (e) {} }
+    this._pushed = true;
+  };
+  const done = d => {
+    if (!d._pushed) return; d._pushed = false;
+    if (d._popping) return;
+    pending = setTimeout(() => { pending = null; if (history.state?.dlg) history.back(); }, 60);
+  };
+  const cl = HTMLDialogElement.prototype.close;
+  HTMLDialogElement.prototype.close = function (v) { if (this.open) done(this); return cl.call(this, v); };   // al tiro, por si se abre otra ventana enseguida
+  document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => done(d)));        // Esc u otros cierres
+  addEventListener('popstate', () => {
+    const d = [...document.querySelectorAll('dialog[open]')].pop(); if (!d) return;
+    if (d.id === 'dlg-set' && $('set-menu').hidden) { setPanel(null); setSummary(); try { history.pushState({dlg: 1}, ''); } catch (e) {} return; }   // de un panel vuelve al menú
+    d._popping = true; d.close(); d._popping = false;
+  });
+  for (const id of ['dlg-set', 'dlg-homes', 'dlg-trash'])
+    $(id).addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+})();
+$('copy-code').addEventListener('click', async () => {
+  const text = `Únete a "${home.name}" en Mi despensa: entra a ${location.origin + location.pathname}, crea tu cuenta y en Ajustes → Mis casas → Unirme escribe el código ${home.code}`;
+  if (navigator.share) { try { await navigator.share({text}); return; } catch (x) { if (x.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(text); toast('Invitación copiada: pégala en WhatsApp'); } catch (x) { toast('Código: ' + home.code); }
+});
 $('logout').addEventListener('click', async () => { await sb.auth.signOut(); });
 $('push-on').addEventListener('click', async () => {
   $('set-err').textContent = '';
@@ -998,7 +1047,9 @@ $('pane-shop').addEventListener('click', e => {
 // ---------- mis hogares ----------
 function openHomes() {
   $('nh-err').textContent = ''; $('nh-name').value = ''; $('nh-code').value = '';
-  $('nh-leave').textContent = 'Salir de este hogar'; delete $('nh-leave').dataset.sure;
+  $('nh-leave').textContent = 'Salir de esta casa'; delete $('nh-leave').dataset.sure;
+  $('nh-copy-l').hidden = !sections.length; $('nh-copy').checked = true;
+  $('nh-copy-t').textContent = 'Copiar las secciones y cajones de ' + (home?.name || 'esta casa') + ' (sin los productos)';
   $('homes-list').innerHTML = homes.map(h => `<button type="button" data-hid="${esc(h.id)}" aria-current="${h.id === home?.id}">${esc(h.name)}<small>${h.id === home?.id ? 'Estás aquí' : 'Cambiar'}</small></button>`).join('');
   $('dlg-homes').showModal();
 }
@@ -1012,16 +1063,20 @@ async function newHome(fn, arg, btn) {
   btn.disabled = true;
   const { data, error } = await sb.rpc(fn, arg);
   btn.disabled = false;
-  if (error) { $('nh-err').textContent = /no encontrado/i.test(error.message) ? 'No existe un hogar con ese código.' : isNetErr(error) ? 'Necesitas conexión.' : 'No se pudo: ' + error.message; return; }
+  if (error) { $('nh-err').textContent = /no encontrado/i.test(error.message) ? 'No existe una casa con ese código.' : isNetErr(error) ? 'Necesitas conexión.' : 'No se pudo: ' + error.message; return; }
   const h = Array.isArray(data) ? data[0] : data;
+  // casa nueva con las mismas secciones y cajones (la nueva queda activa, así que se guardan en ella)
+  const copy = fn === 'create_household' && !$('nh-copy-l').hidden && $('nh-copy').checked
+    ? sortedSecs().map((x, i) => ({name: x.name, zones: x.zones || [], alerts: x.alerts || [], sort: i})) : [];
+  if (copy.length) { const r = await sb.from('sections').insert(copy); if (r.error) toast('La casa se creó, pero no se copiaron las secciones'); }
   await loadHomes().catch(() => homes.push(h));
   $('dlg-homes').close(); setTab('inv'); await enterHome(h); toast('Ahora estás en ' + h.name);
 }
-$('nh-create').addEventListener('click', e => { if (!$('nh-name').value.trim()) { $('nh-err').textContent = 'Ponle un nombre al hogar.'; return; } newHome('create_household', {p_name: $('nh-name').value}, e.currentTarget); });
+$('nh-create').addEventListener('click', e => { if (!$('nh-name').value.trim()) { $('nh-err').textContent = 'Ponle un nombre a la casa.'; return; } newHome('create_household', {p_name: $('nh-name').value}, e.currentTarget); });
 $('nh-join').addEventListener('click', e => { const c = $('nh-code').value.trim(); if (c.length < 6) { $('nh-err').textContent = 'El código tiene 6 caracteres.'; return; } newHome('join_household', {p_code: c}, e.currentTarget); });
 $('nh-leave').addEventListener('click', async () => {
   const b = $('nh-leave');
-  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = homes.length > 1 ? '¿Salir de ' + home.name + '? Toca otra vez' : 'Es tu único hogar. ¿Salir igual?'; return; }
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = homes.length > 1 ? '¿Salir de ' + home.name + '? Toca otra vez' : 'Es tu única casa. ¿Salir igual?'; return; }
   const { error } = await sb.rpc('leave_household', {p_id: home.id});
   if (error) { $('nh-err').textContent = 'No se pudo: ' + error.message; return; }
   try { localStorage.removeItem(cacheKey()); } catch (e) {}
