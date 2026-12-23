@@ -92,10 +92,18 @@ Deno.serve(async (req) => {
   const cronSecret = await secret("CRON_SECRET");
   if (!cronSecret || req.headers.get("x-cron-secret") !== cronSecret) return json({ error: "no autorizado" }, 401);
 
-  const [{ data: sections }, { data: items }, { data: allSubs }] = await Promise.all([
-    admin.from("sections").select("*"),
-    admin.from("items").select("*").gt("qty", 0),
-    admin.from("push_subs").select("*").not("household_id", "is", null),
+  // El cron corre cada hora; cada hogar recibe sus avisos a la hora que eligió (hora de Chile)
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  const { data: allHomes } = await admin.from("households").select("id, name, notify_hour");
+  const homes = (allHomes ?? []).filter((h: any) => body?.force || (h.notify_hour ?? 19) === hour);
+  if (!homes.length) return json({ sent: 0, note: "ningún hogar a esta hora", hour });
+
+  const ids = homes.map((h: any) => h.id);
+  const [{ data: sections }, { data: items }, { data: members }, { data: allSubs }] = await Promise.all([
+    admin.from("sections").select("*").in("household_id", ids),
+    admin.from("items").select("*").in("household_id", ids).is("deleted_at", null).gt("qty", 0),
+    admin.from("members").select("user_id, household_id"),
+    admin.from("push_subs").select("*"),
   ]);
   if (!allSubs?.length) return json({ sent: 0, note: "sin celulares suscritos" });
 
@@ -103,14 +111,20 @@ Deno.serve(async (req) => {
   const wd = weekday();
   const review = wd === "Mon" || wd === "Thu" || body?.forceReview;
   const secMap = new Map((sections ?? []).map((s: any) => [s.id, s]));
+  const homesPerUser = new Map<string, number>();
+  for (const m of members ?? []) homesPerUser.set(m.user_id, (homesPerUser.get(m.user_id) ?? 0) + 1);
   const report: Record<string, unknown>[] = [];
   let sent = 0;
-  // Cada hogar recibe solo los avisos de su propio inventario
-  for (const hid of [...new Set(allSubs.map((s: any) => s.household_id))]) {
-    const subs = allSubs.filter((s: any) => s.household_id === hid);
+  for (const h of homes) {
+    // Llega a todos los celulares de las personas de ese hogar, aunque estén viendo otro
+    const users = new Set((members ?? []).filter((m: any) => m.household_id === h.id).map((m: any) => m.user_id));
+    const subs = allSubs.filter((s: any) => users.has(s.user_id));
+    if (!subs.length) continue;
+    const multi = [...users].some((u) => (homesPerUser.get(u) ?? 0) > 1);
+    const pre = multi ? h.name + ": " : "";
     const hits: string[] = [];
     let urgent = 0, soon = 0;
-    for (const it of (items ?? []).filter((i: any) => i.household_id === hid)) {
+    for (const it of (items ?? []).filter((i: any) => i.household_id === h.id)) {
       const exp = it.exp ? toUTC(it.exp) : addLife(it.stored, it.life, it.life_unit);
       if (exp == null) continue;
       const n = Math.round((exp - t0) / 864e5);
@@ -120,20 +134,21 @@ Deno.serve(async (req) => {
       else if (alerts.length && n <= Math.max(...alerts)) soon++;
       if (alerts.includes(n) || n === 0) hits.push(`${it.name}${sec ? ` (${sec.name})` : ""}: ${phrase(n)}, ${fmt(exp)}`);
     }
+    const url = APP_URL + "#vencer";
     if (hits.length) {
       sent += await sendTo(subs, {
-        title: hits.length === 1 ? "Producto por vencer" : `${hits.length} productos por vencer`,
+        title: pre + (hits.length === 1 ? "Producto por vencer" : `${hits.length} productos por vencer`),
         body: hits.slice(0, 6).join("\n") + (hits.length > 6 ? `\n… y ${hits.length - 6} más` : ""),
-        url: APP_URL, tag: "vencimientos-" + todayStr(),
+        url, tag: "vencimientos-" + h.id + "-" + todayStr(),
       });
     }
     if (review) {
       const msg = urgent || soon
         ? `${urgent ? urgent + " vencidos o urgentes" : ""}${urgent && soon ? " y " : ""}${soon ? soon + " por vencer" : ""}. Échale un vistazo a la lista.`
         : "Todo en orden. Aprovecha de revisar las frutas y verduras.";
-      sent += await sendTo(subs, { title: "Revisión de la despensa", body: msg, url: APP_URL, tag: "revision" });
+      sent += await sendTo(subs, { title: pre + "Revisión de la despensa", body: msg, url, tag: "revision-" + h.id });
     }
-    report.push({ hits: hits.length, urgent, soon });
+    report.push({ home: h.name, hits: hits.length, urgent, soon });
   }
   return json({ sent, households: report });
 });

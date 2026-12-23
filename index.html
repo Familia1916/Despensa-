@@ -14,12 +14,10 @@
 <meta name="apple-mobile-web-app-title" content="Despensa">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://azbnruxfsuzwpkcytqku.supabase.co" crossorigin>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f171a);--ink:light-dark(#16211f,#edf3f1);--mut:light-dark(#5d6b68,#9fb0ac);--main:light-dark(#1d5866,#16414b);--soft:light-dark(#eef4f5,#17242a);--line:light-dark(#dde6e7,#26363c);--acc:#e8553a;--bad:light-dark(#c9302a,#ff7a6e);--warn:light-dark(#b87404,#f2b648);--ok:light-dark(#2c8452,#6fd197);--hi:light-dark(#1d5866,#9fd6e2)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -54,6 +52,7 @@ h2{font-size:20px;margin:0 0 10px}
 .qty button{width:40px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);font-size:22px;line-height:1}
 .qty span{min-width:46px;text-align:center;font-size:14px;line-height:1.15}
 .qty span b{display:block;font-size:18px}
+[data-qopen]{cursor:pointer;border-radius:8px}
 
 .bar{position:sticky;top:0;background:var(--bg);z-index:2;padding:14px 0 8px;border-bottom:1px solid var(--line)}
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
@@ -125,6 +124,17 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 #toast span{flex:1;font-size:15px}
 #toast button{min-height:40px;border:0;border-radius:10px;background:rgba(255,255,255,.14);color:#fff;font-weight:700;padding:0 12px}
 #toast button.hi{background:var(--acc)}
+.homebtn{border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:999px;padding:6px 12px;font-weight:700;font-size:14px;min-height:36px;margin:0 0 10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.homes{display:flex;flex-direction:column;gap:8px}
+.homes button{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:52px;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:8px 14px;text-align:start;font-weight:700}
+.homes button[aria-current=true]{border:2px solid var(--main)}
+.homes small{font-weight:400;color:var(--mut)}
+.addrow{display:flex;flex-direction:row;gap:8px;margin-top:14px;padding:0}
+.addrow input{flex:1}
+.manual{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:14px}
+.manual input{width:24px;height:24px;margin:0}
+.manual.done b{text-decoration:line-through;color:var(--mut)}
+.trash{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 #login,.gate{min-height:100dvh;display:grid;place-items:center;background:var(--main);padding:20px}
 #login form,.gate form{background:var(--bg);border-radius:22px;width:min(420px,100%)}
 #login h1,.gate h1{margin:0;font-size:34px;line-height:1.05}
@@ -167,6 +177,7 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 <div id="app" hidden>
 <header><div class="wrap">
   <div class="top"><h1>Mi despensa</h1><button class="gear" id="open-set" aria-label="Ajustes y avisos">⚙</button></div>
+  <button class="homebtn" id="home-btn" aria-label="Cambiar de hogar">…</button>
   <div class="stats">
     <button class="stat bad" data-tab="due"><b id="n-bad">–</b><span>vencidos o urgentes</span></button>
     <button class="stat warn" data-tab="due"><b id="n-warn">–</b><span>por vencer</span></button>
@@ -193,8 +204,13 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 
 <section id="pane-shop" class="wrap pane" hidden aria-label="Compras">
   <div class="sechead"><h2>Lista de compras</h2><button class="mini" id="shop-copy">Copiar lista</button></div>
-  <p class="hint" style="margin:4px 0 0">Aquí aparece todo lo que llega a cantidad 0. Cuando lo compren, toquen "Lo compré" para ponerle cantidad y fechas nuevas.</p>
+  <form class="addrow" id="f-shop" novalidate>
+    <input id="shop-new" placeholder="Agregar algo: pan, detergente…" aria-label="Agregar a la lista" autocomplete="off">
+    <button class="btn">Agregar</button>
+  </form>
+  <div id="shop-manual"></div>
   <div id="shop"></div>
+  <p class="hint" style="margin:14px 0 0">Lo que llega a cantidad 0 en el inventario aparece aquí solo. "Lo compré" lo repone con fechas nuevas.</p>
 </section>
 
 <button class="fab" id="fab">+ Agregar</button>
@@ -305,11 +321,17 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
     <legend>Hogar</legend>
     <p style="margin:0" id="set-home"></p>
     <p class="hint" style="margin:0">Para que alguien vea y edite este mismo inventario: que se cree su cuenta en la app y escriba este código en "Unirme a un hogar".</p>
-    <div class="btns"><button type="button" class="btn alt" id="copy-code">Copiar código</button></div>
+    <div class="btns"><button type="button" class="btn alt" id="copy-code">Copiar código</button><button type="button" class="btn alt" id="set-homes">Mis hogares</button></div>
+    <label>Hora de los avisos de este hogar<select id="set-hour"></select></label>
+  </fieldset>
+  <fieldset>
+    <legend>Datos</legend>
+    <div class="btns"><button type="button" class="btn alt" id="open-trash">Papelera</button><button type="button" class="btn alt" id="backup">Descargar respaldo (Excel)</button></div>
+    <p class="hint" style="margin:0">Lo eliminado se puede recuperar durante 30 días desde la Papelera.</p>
   </fieldset>
   <fieldset>
     <legend>Avisos en este celular</legend>
-    <p class="hint" style="margin:0">Te llega un aviso cuando un producto llega a uno de sus días de aviso, y un resumen los lunes y jueves en la tarde.</p>
+    <p class="hint" style="margin:0">Te llega un aviso cuando un producto llega a uno de sus días de aviso, y un resumen los lunes y jueves, de todos tus hogares.</p>
     <p class="hint" id="ios-tip" hidden style="margin:0"><b>En iPhone:</b> primero abre esta página en Safari, toca Compartir → "Agregar a pantalla de inicio" y abre la app desde ese ícono. Ahí aparece el botón para activar avisos (requiere iOS 16.4 o más nuevo).</p>
     <p class="okmsg" id="push-state"></p>
     <div class="btns">
@@ -326,8 +348,39 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 </form>
 </dialog>
 
-<script src="config.js?v=7" defer></script>
+<dialog id="dlg-homes">
+<form novalidate onsubmit="return false">
+  <h2>Mis hogares</h2>
+  <div class="homes" id="homes-list"></div>
+  <fieldset>
+    <legend>Agregar otro hogar</legend>
+    <label>Nombre<input id="nh-name" placeholder="Ej.: Casa La Serena"></label>
+    <button type="button" class="btn" id="nh-create">Crear hogar</button>
+    <label>O únete con un código<input id="nh-code" placeholder="Ej.: A1B2C3" autocapitalize="characters" maxlength="6"></label>
+    <button type="button" class="btn alt" id="nh-join">Unirme</button>
+  </fieldset>
+  <p class="err" id="nh-err"></p>
+  <div class="foot">
+    <button type="button" class="btn del" id="nh-leave">Salir de este hogar</button>
+    <button type="button" class="btn alt" id="nh-close">Cerrar</button>
+  </div>
+</form>
+</dialog>
+
+<dialog id="dlg-trash">
+<form novalidate onsubmit="return false">
+  <h2>Papelera</h2>
+  <p class="hint" style="margin:0">Lo eliminado en los últimos 30 días. Después se borra solo.</p>
+  <div id="trash-list"></div>
+  <div class="foot">
+    <button type="button" class="btn del" id="trash-empty">Vaciar papelera</button>
+    <button type="button" class="btn alt" id="trash-close">Cerrar</button>
+  </div>
+</form>
+</dialog>
+
+<script src="config.js?v=8" defer></script>
 <script src="lib/supabase.js?v=2.119.2" defer></script>
-<script src="app.js?v=7" defer></script>
+<script src="app.js?v=8" defer></script>
 </body>
 </html>

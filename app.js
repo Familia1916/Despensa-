@@ -9,7 +9,7 @@ const cacheKey = () => 'despensa-cache-v2-' + (home?.id || '');
 
 let sb = null, me = null, home = null, lastAct = null, lastBy = null, myName = '', offline = false, sections = [], items = [], cur = 'all', loaded = false;
 let editing = null, editingSec = null, photoPath = null, photoFile = null;
-let tab = 'inv', sortMode = 'name';
+let tab = 'inv', sortMode = 'name', homes = [], shopping = [];
 try { sortMode = localStorage.getItem('despensa-sort') || 'name'; } catch (e) {}
 const urls = {};      // ruta de foto -> URL firmada
 const chain = {};     // cola de escrituras por producto
@@ -83,7 +83,7 @@ function rowHTML(it, showSec) {
   return `<div class="row ${st.k}" data-id="${esc(it.id)}">
     <button class="thumb" data-open aria-label="Abrir ${esc(it.name)}">${img}</button>
     <button class="info" data-open><b>${esc(it.name)}</b><span class="sub">${where ? esc(where)+'<br>' : ''}${when}</span></button>
-    <div class="qty"><button data-d="-1" aria-label="Quitar uno">−</button><span><b>${esc(fmtQ(it.qty))}</b>${esc(it.unit||'')}</span><button data-d="1" aria-label="Agregar uno">+</button></div>
+    <div class="qty"><button data-d="-1" aria-label="Quitar uno">−</button><span data-qopen role="button" tabindex="0" aria-label="Cambiar cantidad"><b>${esc(fmtQ(it.qty))}</b>${esc(it.unit||'')}</span><button data-d="1" aria-label="Agregar uno">+</button></div>
   </div>`;
 }
 const sortedSecs = () => [...sections].sort((a,b) => (a.order??0)-(b.order??0) || byName(a,b));
@@ -97,7 +97,9 @@ function draw() {
   $('n-bad').textContent = loaded ? nb : '–'; $('n-warn').textContent = loaded ? nw : '–'; $('n-all').textContent = loaded ? live : '–';
   rev.sort((a,b) => a[1].n - b[1].n);
   if (tab === 'due') renderDue(); else if (tab === 'shop') renderShop();   // solo la pestaña que se ve
-  const urgent = nb + nw, out = items.filter(it => Number(it.qty) <= 0).length;
+  const urgent = nb + nw, out = items.filter(it => Number(it.qty) <= 0).length + shopping.filter(x => !x.done).length;
+  // número en el ícono de la app (Android y iPhone con la app instalada)
+  if (loaded && 'setAppBadge' in navigator) (urgent ? navigator.setAppBadge(urgent) : navigator.clearAppBadge()).catch(() => {});
   $('dot-due').hidden = !loaded || !urgent; $('dot-due').textContent = urgent;
   $('dot-shop').hidden = !loaded || !out; $('dot-shop').textContent = out;
   $('sort').value = sortMode;
@@ -157,14 +159,20 @@ function renderDue() {
 // Vista "Compras": lo que está en cantidad 0
 function shopItems() { return items.filter(it => Number(it.qty) <= 0).sort((a, b) => (secOf(a)?.order ?? 99) - (secOf(b)?.order ?? 99) || byName(a, b)); }
 function renderShop() {
-  if (!loaded) { $('shop').innerHTML = ''; return; }
+  if (!loaded) { $('shop').innerHTML = ''; $('shop-manual').innerHTML = ''; return; }
   const list = shopItems();
-  $('shop-copy').hidden = !list.length;
+  const man = [...shopping].sort((a, b) => a.done - b.done || String(a.created_at).localeCompare(String(b.created_at)));
+  const done = man.filter(x => x.done).length;
+  $('shop-manual').innerHTML = man.length ? '<div class="list" style="margin-top:12px">' + man.map(x => `<label class="manual${x.done ? ' done' : ''}" data-sid="${esc(x.id)}">
+      <input type="checkbox" ${x.done ? 'checked' : ''} aria-label="Marcar ${esc(x.name)} como comprado"><b>${esc(x.name)}</b>
+      <button type="button" class="mini" data-sdel aria-label="Quitar ${esc(x.name)}">✕</button></label>`).join('') + '</div>'
+    + (done ? `<div class="btns" style="margin-top:8px"><button class="mini" id="shop-clear">Borrar los ${done} marcados</button></div>` : '') : '';
+  $('shop-copy').hidden = !list.length && !man.some(x => !x.done);
   $('shop').innerHTML = list.length ? '<div class="list" style="margin-top:14px">' + list.map(it => `<div class="shop" data-id="${esc(it.id)}">
       <div><b>${esc(it.name)}</b><span class="sub">${esc([secOf(it)?.name, it.zone].filter(Boolean).join(' · '))}</span></div>
       <div class="btns"><button class="mini go" data-bought>Lo compré</button><button class="mini" data-remove aria-label="Quitar ${esc(it.name)} de la lista">Quitar</button></div>
     </div>`).join('') + '</div>'
-    : '<div class="card"><h2>Lista vacía</h2><p>Cuando algo llegue a 0 con el botón −, aparecerá aquí.</p></div>';
+    : (man.length ? '' : '<div class="card"><h2>Lista vacía</h2><p>Escribe arriba lo que falta, o deja algo en 0 con el botón − en el inventario.</p></div>');
 }
 function setTab(t) {
   tab = t;
@@ -176,12 +184,18 @@ function setTab(t) {
 
 // ---------- datos ----------
 async function load() {
-  const [s, i, h] = await Promise.all([
+  await flush();
+  const hid = home?.id;
+  const [s, i, h, sh] = await Promise.all([
     sb.from('sections').select('*'),
-    sb.from('items').select('*'),
-    sb.from('households').select('last_activity, last_by').eq('id', home.id).maybeSingle()
+    sb.from('items').select('*').is('deleted_at', null),
+    sb.from('households').select('last_activity, last_by, notify_hour').eq('id', home.id).maybeSingle(),
+    sb.from('shopping').select('*').order('created_at')
   ]);
   if (s.error || i.error) throw (s.error || i.error);
+  if (hid !== home?.id) return;          // se cambió de hogar mientras cargaba: se descarta
+  shopping = sh?.data || [];
+  if (h?.data) home.notify_hour = h.data.notify_hour;
   lastAct = h?.data?.last_activity ? new Date(h.data.last_activity) : null;
   lastBy = h?.data?.last_by || null;
   offline = false;
@@ -191,7 +205,7 @@ async function load() {
   render(); signPhotos(); fillNames();
 }
 let cacheT = null;
-function saveCache() { clearTimeout(cacheT); cacheT = setTimeout(() => { try { localStorage.setItem(cacheKey(), JSON.stringify({sections, items, lastAct, lastBy, at: Date.now()})); } catch (e) {} }, 500); }
+function saveCache() { clearTimeout(cacheT); cacheT = setTimeout(() => { try { localStorage.setItem(cacheKey(), JSON.stringify({sections, items, shopping, lastAct, lastBy, at: Date.now()})); } catch (e) {} }, 500); }
 function readCache() { try { return JSON.parse(localStorage.getItem(cacheKey())); } catch (e) { return null; } }
 // Sugerencias de nombres ya usados al escribir un producto nuevo
 function fillNames() {
@@ -200,7 +214,11 @@ function fillNames() {
 }
 // Cambios en vivo: se aplica solo la fila que cambió, sin volver a descargar todo
 function applyChange(kind, p) {
-  const list = kind === 'items' ? items : sections, conv = kind === 'items' ? fromItem : fromSec;
+  const hid = p.new?.household_id;
+  if (hid && hid !== home?.id) return;                  // cambio de otro de tus hogares
+  const list = kind === 'items' ? items : kind === 'shopping' ? shopping : sections;
+  const conv = kind === 'items' ? fromItem : kind === 'shopping' ? (r => r) : fromSec;
+  if (kind === 'items' && p.new?.deleted_at) p = {eventType: 'DELETE', old: {id: p.new.id}};   // fue a la papelera
   if (p.eventType === 'DELETE') {
     const id = p.old?.id; if (!id) return scheduleLoad();
     const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1);
@@ -226,9 +244,11 @@ function ago(t) {
   return 'hace ' + mo + (mo === 1 ? ' mes' : ' meses');
 }
 function setNote() {
+  if (outbox.length) { $('note').textContent = 'Sin conexión · ' + outbox.length + (outbox.length === 1 ? ' cambio se guardará' : ' cambios se guardarán') + ' cuando vuelva la señal'; return; }
+  if (!navigator.onLine && loaded) { $('note').textContent = 'Sin conexión · puedes seguir usando la app'; return; }
   if (!loaded || offline) return;
   const old = lastAct && (Date.now() - lastAct) > 7 * 864e5;
-  $('note').textContent = (lastAct ? 'Última actualización: ' + ago(lastAct) + (lastBy ? ' por ' + lastBy : '') : 'Sin cambios todavía') + (old ? ' · conviene revisar' : '') + ' · ' + (home?.name || '');
+  $('note').textContent = (lastAct ? 'Última actualización: ' + ago(lastAct) + (lastBy ? ' por ' + lastBy : '') : 'Sin cambios todavía') + (old ? ' · conviene revisar' : '');
 }
 async function signPhotos() {
   const need = [...new Set(items.map(it => it.photo).filter(p => p && !urls[p]))];
@@ -242,10 +262,47 @@ let reloadT = null;
 const scheduleLoad = () => { clearTimeout(reloadT); reloadT = setTimeout(() => load().catch(showLoadErr), 300); };
 function showLoadErr(e) {
   if (!loaded) {
-    try { const c = readCache() || JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) { offline = true; sections = c.sections; items = c.items; loaded = true; render(); $('note').textContent = 'Sin conexión: mostrando lo guardado el ' + new Date(c.at).toLocaleString('es-CL') + '. Los cambios no se guardarán hasta que vuelva la conexión.'; return; } } catch (x) {}
+    try { const c = readCache() || JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) { offline = true; sections = c.sections; items = c.items; loaded = true; render(); $('note').textContent = 'Sin conexión: mostrando lo guardado el ' + new Date(c.at).toLocaleString('es-CL') + '. Lo que cambies se guardará cuando vuelva la señal.'; return; } } catch (x) {}
   }
   $('note').textContent = 'No se pudo cargar: ' + (e?.message || e);
 }
+// ---------- escrituras (con cola sin conexión) ----------
+// Cada cambio es una operación {t: tabla, k: insert|update|delete, id, row}. Si no hay señal,
+// se guarda en el celular y se envía sola cuando vuelve la conexión, en el mismo orden.
+const OUTBOX = 'despensa-outbox-v1';
+let outbox = []; try { outbox = JSON.parse(localStorage.getItem(OUTBOX)) || []; } catch (e) {}
+const saveOutbox = () => { try { localStorage.setItem(OUTBOX, JSON.stringify(outbox)); } catch (e) {} };
+const isNetErr = e => !navigator.onLine || /fetch|network|load failed|timed? ?out/i.test(e?.message || String(e || ''));
+function exec(op) {
+  const q = sb.from(op.t);
+  if (op.k === 'insert') return q.insert(op.row);
+  if (op.k === 'update') return q.update(op.row).eq('id', op.id);
+  return q.delete().eq('id', op.id);
+}
+function park(op) { outbox.push(op); saveOutbox(); setNote(); }
+function write(op) {
+  return queue(op.id, async () => {
+    if (outbox.length || !navigator.onLine) return park(op);   // respeta el orden de lo pendiente
+    let r; try { r = await exec(op); } catch (e) { if (isNetErr(e)) return park(op); throw e; }
+    if (r?.error) { if (isNetErr(r.error)) return park(op); throw r.error; }
+  });
+}
+let flushing = false;
+async function flush() {
+  if (flushing || !outbox.length || !navigator.onLine) return;
+  flushing = true;
+  try {
+    while (outbox.length) {
+      let r; try { r = await exec(outbox[0]); } catch (e) { r = {error: e}; }
+      if (r?.error && isNetErr(r.error)) break;          // sigue sin señal: se intenta después
+      if (r?.error) console.warn('Cambio descartado', r.error);
+      outbox.shift(); saveOutbox();
+    }
+  } finally { flushing = false; setNote(); }
+}
+addEventListener('online', async () => { await flush(); scheduleLoad(); });
+addEventListener('offline', () => setNote());
+
 const pending = {};   // escrituras en curso por producto: mientras haya, se ignora el eco en vivo
 function queue(id, fn) {
   pending[id] = (pending[id] || 0) + 1;
@@ -272,17 +329,47 @@ async function enter(user) {
   if (entered) return; entered = true;
   me = user; $('login').hidden = true;
   myName = (user.email || '').split('@')[0];
-  const m = await sb.from('members').select('household_id, display_name, households(id, name, code)').eq('user_id', user.id).maybeSingle();
-  if (m.data?.display_name) myName = m.data.display_name;
-  if (m.data?.households) { home = m.data.households; openApp(); }
-  else $('hogar').hidden = false;
+  try { await loadHomes(); }
+  catch (e) { try { homes = JSON.parse(localStorage.getItem('despensa-homes')) || []; } catch (x) {} }   // sin señal: últimos conocidos
+  const act = homes.find(h => h.active) || homes[0];
+  if (act) { home = act; openApp(); } else $('hogar').hidden = false;
 }
+async function loadHomes() {
+  const m = await sb.from('members').select('household_id, display_name, active, joined_at, households(id, name, code, notify_hour)').eq('user_id', me.id);
+  if (m.error) throw m.error;
+  homes = (m.data || []).filter(r => r.households).map(r => ({...r.households, active: r.active, joined: r.joined_at}))
+    .sort((a, b) => String(a.joined).localeCompare(String(b.joined)));
+  const nm = (m.data || []).find(r => r.display_name)?.display_name; if (nm) myName = nm;
+  try { localStorage.setItem('despensa-homes', JSON.stringify(homes)); } catch (e) {}
+  return homes;
+}
+// Cambiar de hogar: el servidor marca cuál está activo y se carga su inventario
+function resetData() { sections = []; items = []; shopping = []; loaded = false; lastAct = null; lastBy = null; cur = 'all'; $('q').value = ''; }
+function useCache() {
+  const c = readCache();
+  if (c?.items) { sections = c.sections || []; items = c.items; shopping = c.shopping || []; lastAct = c.lastAct ? new Date(c.lastAct) : null; lastBy = c.lastBy || null; loaded = true; fillNames(); signPhotos(); $('note').textContent = 'Actualizando…'; }
+}
+async function enterHome(h) {
+  home = homes.find(x => x.id === h.id) || h; homes.forEach(x => x.active = x.id === home.id);
+  try { localStorage.setItem('despensa-homes', JSON.stringify(homes)); } catch (e) {}
+  resetData(); useCache(); setHomeBtn(); render();
+  await load().catch(showLoadErr);
+}
+async function switchHome(id) {
+  if (id === home?.id) return $('dlg-homes').close();
+  if (outbox.length) { $('nh-err').textContent = 'Hay cambios hechos sin conexión que aún no se guardan. Espera a tener señal.'; return; }
+  const { error } = await sb.rpc('activate_household', {p_id: id});
+  if (error) { $('nh-err').textContent = isNetErr(error) ? 'Necesitas conexión para cambiar de hogar.' : 'No se pudo: ' + error.message; return; }
+  $('dlg-homes').close(); await enterHome({id}); toast('Ahora estás en ' + home.name);
+}
+const setHomeBtn = () => { $('home-btn').textContent = (home?.name || 'Mi hogar') + (homes.length > 1 ? '  ▾ cambiar' : '  ▾'); };
 async function pickHome(fn, arg, btn) {
   $('h-err').textContent = ''; btn.disabled = true;
   const { data, error } = await sb.rpc(fn, arg);
   btn.disabled = false;
   if (error) { $('h-err').textContent = /no encontrado/i.test(error.message) ? 'No existe un hogar con ese código.' : 'No se pudo: ' + error.message; return; }
   home = Array.isArray(data) ? data[0] : data;
+  await loadHomes().catch(() => { homes = [home]; });
   $('hogar').hidden = true; openApp();
 }
 $('h-create').addEventListener('click', e => pickHome('create_household', {p_name: $('h-name').value}, e.currentTarget));
@@ -294,16 +381,13 @@ function openApp() {
   $('app').hidden = false;
   setTab(location.hash === '#vencer' ? 'due' : location.hash === '#compras' ? 'shop' : 'inv');
   // Arranque instantáneo: muestra lo último guardado en el celular mientras llega lo nuevo
-  const c = readCache();
-  if (c?.items) {
-    sections = c.sections || []; items = c.items; lastAct = c.lastAct ? new Date(c.lastAct) : null; lastBy = c.lastBy || null;
-    loaded = true; fillNames(); signPhotos(); $('note').textContent = 'Actualizando…';
-  }
+  setHomeBtn(); useCache();
   render();
-  load().catch(showLoadErr);
+  load().catch(showLoadErr).then(() => { if (location.hash === '#agregar' && sections.length) { history.replaceState(null, '', location.pathname); openItem(null); } });
   sb.channel('despensa')
     .on('postgres_changes', {event:'*', schema:'public', table:'items'}, p => applyChange('items', p))
     .on('postgres_changes', {event:'*', schema:'public', table:'sections'}, p => applyChange('sections', p))
+    .on('postgres_changes', {event:'*', schema:'public', table:'shopping'}, p => applyChange('shopping', p))
     .subscribe(st => { if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') scheduleLoad(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLoad(); });
   setInterval(render, 60*60*1000); // los "faltan N días" cambian a medianoche
@@ -339,6 +423,8 @@ $('f-login').addEventListener('submit', async e => {
 
 // ---------- clics ----------
 document.addEventListener('click', async e => {
+  const qo = e.target.closest('[data-qopen]');
+  if (qo) { const it = items.find(x => x.id === qo.closest('.row')?.dataset.id); if (it) { openItem(it); setTimeout(() => { $('f-qty').focus(); $('f-qty').select(); }, 50); } return; }
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.tab) { setTab(t.dataset.tab); return; }
   if (t.dataset.sec) { const v = t.dataset.sec; if (v === 'new') return openSec(null); cur = v; $('q').value = ''; render(); return; }
@@ -357,9 +443,9 @@ document.addEventListener('click', async e => {
       const before = Number(it.qty) || 0, q = Math.max(0, before + Number(t.dataset.d));
       if (q === before) return;
       it.qty = q; render();
-      queue(it.id, () => sb.from('items').update({qty: q, ...stamp()}).eq('id', it.id));
+      write({t: 'items', k: 'update', id: it.id, row: {qty: q, ...stamp()}});
       if (q === 0) toast(it.name + ' se acabó y pasó a Compras', [
-        {label: 'Deshacer', fn: () => { it.qty = before; render(); queue(it.id, () => sb.from('items').update({qty: before, ...stamp()}).eq('id', it.id)); }},
+        {label: 'Deshacer', fn: () => { it.qty = before; render(); write({t: 'items', k: 'update', id: it.id, row: {qty: before, ...stamp()}}); }},
         {label: 'Eliminar', hi: true, fn: () => removeItem(it)}
       ]);
     }
@@ -368,17 +454,20 @@ document.addEventListener('click', async e => {
 $('q').addEventListener('input', render);
 $('sort').addEventListener('change', () => { sortMode = $('sort').value; try { localStorage.setItem('despensa-sort', sortMode); } catch (e) {} render(); });
 $('shop-copy').addEventListener('click', async e => {
-  const txt = 'Lista de compras (' + (home?.name || 'Mi despensa') + '):\n' + shopItems().map(it => '- ' + it.name).join('\n');
+  const names = [...shopping.filter(x => !x.done).map(x => x.name), ...shopItems().map(it => it.name)];
+  const txt = 'Lista de compras (' + (home?.name || 'Mi despensa') + '):\n' + names.map(n => '- ' + n).join('\n');
   try { await navigator.clipboard.writeText(txt); e.currentTarget.textContent = 'Copiada'; } catch (x) { toast('No se pudo copiar en este navegador'); }
 });
-// Eliminar con opción de deshacer durante 7 segundos
+// Eliminar = mandar a la papelera (30 días). Deshacer al tiro o recuperar desde Ajustes → Papelera
 function removeItem(it) {
-  items = items.filter(x => x.id !== it.id); render();
-  const row = toRow(it);
-  queue(it.id, () => sb.from('items').delete().eq('id', it.id));
-  const undo = {label: 'Deshacer', hi: true, fn: () => { items.push(it); render(); queue(it.id, () => sb.from('items').insert({...row, ...stamp()})); }};
-  undo.onExpire = () => { if (it.photo) sb.storage.from('fotos').remove([it.photo]); };
-  toast(it.name + ' eliminado', [undo]);
+  items = items.filter(x => x.id !== it.id); render(); saveCache();
+  write({t: 'items', k: 'update', id: it.id, row: {deleted_at: new Date().toISOString(), ...stamp()}});
+  toast(it.name + ' fue a la papelera', [{label: 'Deshacer', hi: true, fn: () => restoreItem(it)}]);
+}
+function restoreItem(it) {
+  if (!items.some(x => x.id === it.id)) items.push(it);
+  render(); saveCache();
+  write({t: 'items', k: 'update', id: it.id, row: {deleted_at: null, ...stamp()}});
 }
 $('fab').addEventListener('click', () => { if (!sections.length) return openSec(null); openItem(null); });
 $('edit-sec').addEventListener('click', () => openSec(sections.find(s => s.id === cur)));
@@ -489,6 +578,7 @@ async function saveItem(more) {
   const save = $('f-save'); save.disabled = true; save.textContent = 'Guardando…';
   try {
     const old = editing?.photo || null;
+    if (photoFile && !navigator.onLine) throw new Error('para subir la foto necesitas conexión. Quítala o espera a tener señal');
     if (photoFile) {
       const blob = await shrink(photoFile), path = home.id + '/' + newId() + '.jpg';
       const up = await sb.storage.from('fotos').upload(path, blob, {contentType: 'image/jpeg'});
@@ -501,9 +591,12 @@ async function saveItem(more) {
       life: life > 0 ? Math.round(life) : null, life_unit: $('f-lifeu').value,
       alerts: $('f-al-own').checked ? parseAlerts($('f-alerts').value) : null, photo: photoPath || null, notes: $('f-notes').value.trim(), ...stamp()};
     const id = editing?.id || newId();
-    await queue(id, () => editing ? sb.from('items').update(row).eq('id', id) : sb.from('items').insert({id, ...row}));
+    await write(editing ? {t: 'items', k: 'update', id, row} : {t: 'items', k: 'insert', id, row: {id, ...row}});
     if (old && old !== photoPath) sb.storage.from('fotos').remove([old]);
-    scheduleLoad();
+    // se refleja al tiro en pantalla, haya o no señal
+    const local = fromItem({...row, id, updated_at: row.updated_at}); local.photo = row.photo;
+    const ix = items.findIndex(x => x.id === id); if (ix >= 0) items[ix] = local; else items.push(local);
+    lastAct = new Date(); lastBy = myName; saveCache(); fillNames(); setNote(); render();
     if (more) {
       // Deja sección, cajón, unidad y fechas para cargar rápido el siguiente
       toast(name + ' guardado');
@@ -530,7 +623,7 @@ $('s-del').addEventListener('click', () => {
   const b = $('s-del'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '¿Seguro? Toca otra vez'; return; }
   $('dlg-sec').close(); cur = 'all';
   sections = sections.filter(x => x.id !== s.id); render();
-  queue(s.id, () => sb.from('sections').delete().eq('id', s.id));
+  write({t: 'sections', k: 'delete', id: s.id});
 });
 $('f-secf').addEventListener('submit', async e => {
   e.preventDefault();
@@ -539,8 +632,10 @@ $('f-secf').addEventListener('submit', async e => {
   const old = editingSec, id = old?.id || newId();
   const row = {name, zones, alerts: parseAlerts($('s-alerts').value), sort: old?.order ?? sections.length};
   try {
-    await queue(id, () => old ? sb.from('sections').update(row).eq('id', id) : sb.from('sections').insert({id, ...row}));
-    $('dlg-sec').close(); cur = id; scheduleLoad();
+    await write(old ? {t: 'sections', k: 'update', id, row} : {t: 'sections', k: 'insert', id, row: {id, ...row}});
+    const local = fromSec({id, ...row}), ix = sections.findIndex(x => x.id === id);
+    if (ix >= 0) sections[ix] = local; else sections.push(local);
+    $('dlg-sec').close(); cur = id; saveCache(); render();
   } catch (err) { $('s-err').textContent = 'No se pudo guardar: ' + (err.message || err); }
 });
 
@@ -558,7 +653,7 @@ async function refreshPush() {
   $('push-on').hidden = !!sub; $('push-test').hidden = !sub; $('push-off').hidden = !sub;
   $('push-state').textContent = sub ? 'Avisos activados en este celular.' : (Notification.permission === 'denied' ? 'Los avisos están bloqueados para esta app en los ajustes del celular.' : '');
 }
-$('open-set').addEventListener('click', () => { $('set-user').textContent = 'Conectado como ' + (me?.email || ''); $('set-name').value = myName; $('set-home').innerHTML = '<b>' + esc(home?.name) + '</b> · Código: <b>' + esc(home?.code) + '</b>'; refreshPush().catch(() => {}); $('dlg-set').showModal(); });
+$('open-set').addEventListener('click', () => { $('set-user').textContent = 'Conectado como ' + (me?.email || ''); $('set-name').value = myName; $('set-home').innerHTML = '<b>' + esc(home?.name) + '</b> · Código: <b>' + esc(home?.code) + '</b>'; $('set-hour').value = home?.notify_hour ?? 19; refreshPush().catch(() => {}); $('dlg-set').showModal(); });
 $('set-close').addEventListener('click', () => $('dlg-set').close());
 $('set-name-save').addEventListener('click', async e => {
   const n = $('set-name').value.trim().slice(0, 40); if (!n) return;
@@ -593,6 +688,128 @@ $('push-test').addEventListener('click', async () => {
   if (error) $('set-err').textContent = 'No se pudo enviar: ' + error.message;
 });
 
+// ---------- compras escritas a mano ----------
+$('f-shop').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('shop-new').value.trim().slice(0, 80); if (!name) return;
+  const row = {id: newId(), name, done: false, created_by: myName || null, created_at: new Date().toISOString()};
+  shopping.push(row); $('shop-new').value = ''; render(); saveCache();
+  write({t: 'shopping', k: 'insert', id: row.id, row: {id: row.id, name, created_by: row.created_by}});
+});
+$('pane-shop').addEventListener('change', e => {
+  const l = e.target.closest('[data-sid]'); if (!l || e.target.type !== 'checkbox') return;
+  const x = shopping.find(r => r.id === l.dataset.sid); if (!x) return;
+  x.done = e.target.checked; render(); saveCache();
+  write({t: 'shopping', k: 'update', id: x.id, row: {done: x.done}});
+});
+$('pane-shop').addEventListener('click', e => {
+  const del = e.target.closest('[data-sdel]');
+  if (del) { e.preventDefault(); const id = del.closest('[data-sid]').dataset.sid; shopping = shopping.filter(r => r.id !== id); render(); saveCache(); write({t: 'shopping', k: 'delete', id}); return; }
+  if (e.target.closest('#shop-clear')) { const ids = shopping.filter(r => r.done).map(r => r.id); shopping = shopping.filter(r => !r.done); render(); saveCache(); ids.forEach(id => write({t: 'shopping', k: 'delete', id})); }
+});
+
+// ---------- mis hogares ----------
+function openHomes() {
+  $('nh-err').textContent = ''; $('nh-name').value = ''; $('nh-code').value = '';
+  $('nh-leave').textContent = 'Salir de este hogar'; delete $('nh-leave').dataset.sure;
+  $('homes-list').innerHTML = homes.map(h => `<button type="button" data-hid="${esc(h.id)}" aria-current="${h.id === home?.id}">${esc(h.name)}<small>${h.id === home?.id ? 'Estás aquí' : 'Cambiar'}</small></button>`).join('');
+  $('dlg-homes').showModal();
+}
+$('home-btn').addEventListener('click', openHomes);
+$('set-homes').addEventListener('click', () => { $('dlg-set').close(); openHomes(); });
+$('homes-list').addEventListener('click', e => { const b = e.target.closest('[data-hid]'); if (b) switchHome(b.dataset.hid); });
+$('nh-close').addEventListener('click', () => $('dlg-homes').close());
+async function newHome(fn, arg, btn) {
+  $('nh-err').textContent = '';
+  if (outbox.length) { $('nh-err').textContent = 'Hay cambios sin conexión pendientes. Espera a tener señal.'; return; }
+  btn.disabled = true;
+  const { data, error } = await sb.rpc(fn, arg);
+  btn.disabled = false;
+  if (error) { $('nh-err').textContent = /no encontrado/i.test(error.message) ? 'No existe un hogar con ese código.' : isNetErr(error) ? 'Necesitas conexión.' : 'No se pudo: ' + error.message; return; }
+  const h = Array.isArray(data) ? data[0] : data;
+  await loadHomes().catch(() => homes.push(h));
+  $('dlg-homes').close(); setTab('inv'); await enterHome(h); toast('Ahora estás en ' + h.name);
+}
+$('nh-create').addEventListener('click', e => { if (!$('nh-name').value.trim()) { $('nh-err').textContent = 'Ponle un nombre al hogar.'; return; } newHome('create_household', {p_name: $('nh-name').value}, e.currentTarget); });
+$('nh-join').addEventListener('click', e => { const c = $('nh-code').value.trim(); if (c.length < 6) { $('nh-err').textContent = 'El código tiene 6 caracteres.'; return; } newHome('join_household', {p_code: c}, e.currentTarget); });
+$('nh-leave').addEventListener('click', async () => {
+  const b = $('nh-leave');
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = homes.length > 1 ? '¿Salir de ' + home.name + '? Toca otra vez' : 'Es tu único hogar. ¿Salir igual?'; return; }
+  const { error } = await sb.rpc('leave_household', {p_id: home.id});
+  if (error) { $('nh-err').textContent = 'No se pudo: ' + error.message; return; }
+  try { localStorage.removeItem(cacheKey()); } catch (e) {}
+  await loadHomes().catch(() => {});
+  $('dlg-homes').close();
+  const act = homes.find(h => h.active) || homes[0];
+  if (act) { await enterHome(act); toast('Ahora estás en ' + act.name); } else location.reload();
+});
+
+// ---------- papelera ----------
+let trash = [];
+async function openTrash() {
+  $('dlg-set').close();
+  $('trash-list').innerHTML = '<p class="hint">Cargando…</p>'; $('dlg-trash').showModal();
+  $('trash-empty').textContent = 'Vaciar papelera'; delete $('trash-empty').dataset.sure;
+  const since = new Date(Date.now() - 30 * 864e5).toISOString();
+  const { data, error } = await sb.from('items').select('*').not('deleted_at', 'is', null).gte('deleted_at', since).order('deleted_at', {ascending: false});
+  if (error) { $('trash-list').innerHTML = '<p class="err">' + esc(isNetErr(error) ? 'Necesitas conexión para ver la papelera.' : error.message) + '</p>'; return; }
+  trash = data || []; drawTrash();
+}
+function drawTrash() {
+  $('trash-empty').hidden = !trash.length;
+  $('trash-list').innerHTML = trash.length ? trash.map(r => `<div class="trash" data-tid="${esc(r.id)}"><div><b>${esc(r.name)}</b><span class="sub">Eliminado ${esc(ago(new Date(r.deleted_at)))}${r.updated_by ? ' por ' + esc(r.updated_by) : ''}</span></div><button type="button" class="mini go" data-restore>Recuperar</button></div>`).join('')
+    : '<p class="hint">La papelera está vacía.</p>';
+}
+$('open-trash').addEventListener('click', openTrash);
+$('trash-close').addEventListener('click', () => $('dlg-trash').close());
+$('trash-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-restore]'); if (!b) return;
+  const id = b.closest('[data-tid]').dataset.tid, r = trash.find(x => x.id === id); if (!r) return;
+  trash = trash.filter(x => x.id !== id); drawTrash();
+  restoreItem(fromItem(r)); toast(r.name + ' recuperado');
+});
+$('trash-empty').addEventListener('click', async () => {
+  const b = $('trash-empty');
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Se borrará para siempre. ¿Seguro?'; return; }
+  const ids = trash.map(r => r.id), photos = trash.map(r => r.photo).filter(Boolean);
+  const { error } = await sb.from('items').delete().in('id', ids);
+  if (error) { b.textContent = 'No se pudo vaciar'; return; }
+  if (photos.length) sb.storage.from('fotos').remove(photos);
+  trash = []; drawTrash(); b.textContent = 'Vaciar papelera'; delete b.dataset.sure;
+});
+
+// ---------- respaldo en Excel (CSV) ----------
+$('backup').addEventListener('click', () => {
+  const head = ['Sección', 'Cajón', 'Producto', 'Cantidad', 'Unidad', 'Elaboración', 'Vencimiento', 'Guardado o congelado', 'Duración', 'Estado', 'Notas'];
+  const life = it => it.life ? it.life + ' ' + ({d: 'días', m: 'meses', a: it.life == 1 ? 'año' : 'años'})[it.lifeu || 'a'] : '';
+  const rows = [...items].sort((a, b) => (secOf(a)?.order ?? 99) - (secOf(b)?.order ?? 99) || byName(a, b)).map(it => {
+    const st = status(it);
+    return [secOf(it)?.name || '', it.zone, it.name, fmtQ(it.qty), it.unit, it.made, st.e ? ymd(st.e) : '', it.stored, life(it),
+      st.k === 'out' ? 'Agotado' : st.n != null ? phrase(st.n) : 'Sin fecha', it.notes];
+  });
+  const cell = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const csv = '\ufeff' + [head, ...rows].map(r => r.map(cell).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
+  a.download = 'Despensa ' + (home?.name || '').replace(/[^\p{L}\p{N} _-]/gu, '') + ' ' + ymd(today()) + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+});
+
+// ---------- hora de los avisos ----------
+$('set-hour').innerHTML = Array.from({length: 24}, (_, h) => `<option value="${h}">${String(h).padStart(2, '0')}:00</option>`).join('');
+$('set-hour').addEventListener('change', async () => {
+  const h = Number($('set-hour').value);
+  const { error } = await sb.from('households').update({notify_hour: h}).eq('id', home.id);
+  if (error) { $('set-err').textContent = isNetErr(error) ? 'Necesitas conexión para cambiar la hora.' : 'No se pudo cambiar la hora: ' + error.message; $('set-hour').value = home.notify_hour ?? 19; return; }
+  home.notify_hour = h; $('set-err').textContent = ''; toast('Los avisos de ' + home.name + ' llegarán a las ' + String(h).padStart(2, '0') + ':00');
+});
+
+// Abrir desde una notificación o un atajo del ícono (#vencer, #compras, #agregar)
+addEventListener('hashchange', () => {
+  if (!opened) return;
+  if (location.hash === '#vencer') setTab('due'); else if (location.hash === '#compras') setTab('shop');
+  else if (location.hash === '#agregar' && sections.length) { setTab('inv'); openItem(null); }
+});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 start();
 }

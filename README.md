@@ -18,6 +18,12 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 - El inventario pertenece a un **hogar**: al entrar por primera vez se crea uno nuevo o se une a uno existente con su código de 6 letras (está en ⚙ Ajustes).
 - Cada hogar solo ve sus propios productos, fotos y avisos.
 
+## Varios hogares
+
+- Una misma cuenta puede tener varios hogares (por ejemplo, Puente Alto y La Serena). Se cambia con el botón del nombre del hogar, arriba.
+- Cada hogar tiene su inventario, su lista de compras, su código para invitar y su hora de avisos.
+- Los avisos llegan de todos tus hogares, con el nombre del hogar al inicio.
+
 ## Uso diario
 
 - **Inventario:** todo por sección y cajón. Se puede ordenar A-Z o por fecha de vencimiento, y el buscador busca en todas las secciones.
@@ -25,6 +31,11 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 - **Compras:** lo que llegó a cantidad 0. "Lo compré" lo repone con fechas nuevas y "Copiar lista" la deja lista para pegar en WhatsApp.
 - **Carga rápida:** botones de vencimiento ("En 1 semana", "En 1 mes"…), duraciones según el alimento para lo congelado, y "Guardar y otro" para cargar varios productos seguidos.
 - **Sugerencias:** al escribir el nombre de algo que ya registraron antes, la app copia sección, cajón, unidad, duración y avisos.
+- **Compras escritas a mano:** en la pestaña Compras se puede anotar lo que no está en el inventario (pan, detergente…), marcarlo y borrar lo marcado.
+- **Papelera:** lo eliminado queda 30 días en Ajustes → Papelera y se puede recuperar.
+- **Sin internet:** los cambios se guardan en el celular y se envían solos cuando vuelve la señal.
+- **Respaldo:** Ajustes → "Descargar respaldo (Excel)" baja todo el inventario del hogar.
+- **Atajos:** manteniendo apretado el ícono de la app aparecen "Agregar producto", "Por vencer" y "Compras".
 - **Deshacer:** al eliminar algo o dejarlo en 0 aparece un aviso para deshacer durante 7 segundos.
 
 ## Rendimiento
@@ -35,6 +46,7 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 
 ## Avisos
 
+- **Hora:** cada hogar elige la suya en Ajustes (por defecto 19:00).
 - **Vencimientos:** el día en que un producto llega a uno de sus días de aviso (por ejemplo, cuando le faltan 60 y 30 días) y el día en que vence.
 - **Resumen:** los lunes y jueves.
 - Los días de aviso se configuran por sección, y cada producto puede tener los suyos.

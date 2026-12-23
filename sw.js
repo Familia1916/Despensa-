@@ -1,5 +1,5 @@
 // Service worker: avisos push y funcionamiento básico sin conexión.
-const CACHE = 'despensa-v7';
+const CACHE = 'despensa-v8';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'lib/supabase.js?v=2.119.2'];
 
 self.addEventListener('install', e => {
@@ -40,7 +40,7 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   const target = new URL(e.notification.data?.url || './', self.registration.scope).href;
   e.waitUntil(clients.matchAll({type: 'window', includeUncontrolled: true}).then(list => {
-    for (const c of list) if (c.url.startsWith(self.registration.scope)) return c.focus();
+    for (const c of list) if (c.url.startsWith(self.registration.scope)) return c.focus().then(w => (w || c).navigate ? (w || c).navigate(target) : null).catch(() => {});
     return clients.openWindow(target);
   }));
 });
