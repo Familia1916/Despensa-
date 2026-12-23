@@ -132,7 +132,7 @@ function draw() {
   // número en el ícono de la app (Android y iPhone con la app instalada): lo mismo, solo lo nuevo
   if (loaded && 'setAppBadge' in navigator) (newDue ? navigator.setAppBadge(newDue) : navigator.clearAppBadge()).catch(() => {});
   $('dot-due').hidden = !loaded || !newDue; $('dot-due').textContent = newDue;
-  $('dot-shop').hidden = !loaded || !newShop; $('dot-shop').textContent = newShop;
+  $('dot-shop').hidden = true;   // Compras sin número: solo avisa "Por vencer"
   $('sort').value = sortMode;
 
   const secs = sortedSecs();
