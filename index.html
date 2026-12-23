@@ -95,7 +95,34 @@ legend{font-weight:800;padding:0 6px}
 .err{color:var(--bad);font-size:14px;margin:0;min-height:1em}
 .okmsg{color:var(--ok);font-size:14px;margin:0}
 .foot{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;position:sticky;bottom:0;background:var(--bg);padding-top:8px}
+.foot .btns{flex:1 1 auto;justify-content:flex-end;flex-wrap:nowrap;gap:8px}.foot .btn{padding:0 10px;font-size:15px;white-space:nowrap}
 
+.stat{border:0;color:inherit;text-align:start;font:inherit;cursor:pointer}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:4;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{border:0;background:none;min-height:58px;font-weight:700;font-size:14px;color:var(--mut);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative}
+.tabs button[aria-selected=true]{color:var(--hi)}
+.tabs button[aria-selected=true]::before{content:"";position:absolute;top:0;left:25%;right:25%;height:3px;border-radius:0 0 3px 3px;background:var(--acc)}
+.tabs svg{width:22px;height:22px}
+.tabs .dot{position:absolute;top:6px;left:calc(50% + 8px);min-width:18px;padding:0 5px;border-radius:999px;background:var(--acc);color:#fff;font-size:11px;line-height:18px}
+body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+.fab{bottom:calc(74px + env(safe-area-inset-bottom))}
+.pane{padding-top:6px}
+.grp{margin:20px 0 8px;font-size:15px;font-weight:800;display:flex;justify-content:space-between;gap:8px}
+.grp.bad{color:var(--bad)}.grp.warn{color:var(--warn)}
+.grp small{font-weight:600;color:var(--mut)}
+.shop{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:14px}
+.shop b{display:block;overflow-wrap:anywhere}
+.mini{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:0 12px;font-weight:700;font-size:14px}
+.mini.go{background:var(--main);color:#fff;border-color:var(--main)}
+.quick{display:flex;gap:6px;flex-wrap:wrap}
+.quick button{min-height:36px;border-radius:999px;border:1px solid var(--line);background:var(--soft);padding:0 12px;font-size:13px;font-weight:600}
+.quick button[aria-pressed=true]{background:var(--main);color:#fff;border-color:var(--main)}
+.qlabel{font-size:13px;color:var(--mut);margin:0}
+#sort{flex:none;width:auto;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 8px;background:var(--bg);font-size:14px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(140px + env(safe-area-inset-bottom));z-index:6;width:min(520px,calc(100vw - 24px));background:#16211f;color:#fff;border-radius:14px;padding:10px 10px 10px 16px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#toast span{flex:1;font-size:15px}
+#toast button{min-height:40px;border:0;border-radius:10px;background:rgba(255,255,255,.14);color:#fff;font-weight:700;padding:0 12px}
+#toast button.hi{background:var(--acc)}
 #login,.gate{min-height:100dvh;display:grid;place-items:center;background:var(--main);padding:20px}
 #login form,.gate form{background:var(--bg);border-radius:22px;width:min(420px,100%)}
 #login h1,.gate h1{margin:0;font-size:34px;line-height:1.05}
@@ -139,27 +166,43 @@ legend{font-weight:800;padding:0 6px}
 <header><div class="wrap">
   <div class="top"><h1>Mi despensa</h1><button class="gear" id="open-set" aria-label="Ajustes y avisos">⚙</button></div>
   <div class="stats">
-    <div class="stat bad"><b id="n-bad">–</b><span>vencidos o urgentes</span></div>
-    <div class="stat warn"><b id="n-warn">–</b><span>por vencer</span></div>
-    <div class="stat"><b id="n-all">–</b><span>productos</span></div>
+    <button class="stat bad" data-tab="due"><b id="n-bad">–</b><span>vencidos o urgentes</span></button>
+    <button class="stat warn" data-tab="due"><b id="n-warn">–</b><span>por vencer</span></button>
+    <button class="stat" data-tab="inv"><b id="n-all">–</b><span>productos</span></button>
   </div>
   <p id="note">Cargando…</p>
 </div></header>
 
-<section class="rev wrap" aria-labelledby="rev-h">
-  <h2 id="rev-h">Para revisar</h2>
-  <div id="review" class="list"></div>
-</section>
-
+<div id="pane-inv">
 <div class="bar"><div class="wrap">
   <div class="chips" id="chips" role="toolbar" aria-label="Secciones"></div>
   <div class="tools">
-    <input id="q" type="search" placeholder="Buscar producto…" aria-label="Buscar producto">
-    <button class="ghost" id="edit-sec" hidden>Editar sección</button>
+    <input id="q" type="search" placeholder="Buscar en todo…" aria-label="Buscar producto">
+    <select id="sort" aria-label="Ordenar"><option value="name">A-Z</option><option value="exp">Por vencer</option></select>
+    <button class="ghost" id="edit-sec" hidden>Editar</button>
   </div>
 </div></div>
 <main class="wrap" id="main"></main>
+</div>
+
+<section id="pane-due" class="wrap pane" hidden aria-label="Por vencer">
+  <div id="due"></div>
+</section>
+
+<section id="pane-shop" class="wrap pane" hidden aria-label="Compras">
+  <div class="sechead"><h2>Lista de compras</h2><button class="mini" id="shop-copy">Copiar lista</button></div>
+  <p class="hint" style="margin:4px 0 0">Aquí aparece todo lo que llega a cantidad 0. Cuando lo compren, toquen "Lo compré" para ponerle cantidad y fechas nuevas.</p>
+  <div id="shop"></div>
+</section>
+
 <button class="fab" id="fab">+ Agregar</button>
+
+<nav class="tabs" role="tablist" aria-label="Vistas">
+  <button role="tab" data-tab="inv" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M5 10h14M8.5 6v1.5M8.5 13v3"/></svg>Inventario</button>
+  <button role="tab" data-tab="due" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg>Por vencer<span class="dot" id="dot-due" hidden></span></button>
+  <button role="tab" data-tab="shop" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2.5l2.2 11h10.6l2-8H6.6"/><circle cx="9.5" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></svg>Compras<span class="dot" id="dot-shop" hidden></span></button>
+</nav>
+<div id="toast" hidden role="status" aria-live="polite"></div>
 </div>
 
 <dialog id="dlg-item">
@@ -183,9 +226,18 @@ legend{font-weight:800;padding:0 6px}
       <label>Elaboración <small>opcional</small><input id="f-made" type="date"></label>
       <label>Vencimiento<input id="f-exp" type="date"></label>
     </div>
-    <p class="hint" style="margin:0">¿Lo congelaste o envasaste tú y no tiene vencimiento? Pon cuándo lo guardaste y cuánto dura.</p>
+    <div class="quick" id="q-exp" aria-label="Vencimiento rápido"><button type="button" data-exp="7">En 1 semana</button><button type="button" data-exp="14">En 2 semanas</button><button type="button" data-exp="30">En 1 mes</button><button type="button" data-exp="90">En 3 meses</button><button type="button" data-exp="365">En 1 año</button></div>
+    <p class="hint" style="margin:0">¿Lo congelaste o envasaste tú y no tiene vencimiento? Elige qué es y se calcula solo:</p>
+    <div class="quick" id="q-life" aria-label="Duración según el alimento">
+      <button type="button" data-life="3" data-u="m">Comida preparada · 3 meses</button>
+      <button type="button" data-life="6" data-u="m">Pescado o mariscos · 6 meses</button>
+      <button type="button" data-life="8" data-u="m">Verduras · 8 meses</button>
+      <button type="button" data-life="9" data-u="m">Pollo · 9 meses</button>
+      <button type="button" data-life="1" data-u="a">Carne o cerdo · 1 año</button>
+      <button type="button" data-life="1" data-u="a">Fruta · 1 año</button>
+    </div>
     <div class="two">
-      <label>Guardado o congelado el<input id="f-stored" type="date"></label>
+      <label>Guardado o congelado el<input id="f-stored" type="date"><button type="button" class="mini" id="f-today" style="margin-top:4px">Hoy</button></label>
       <label>Dura aprox.
         <span class="two"><input id="f-life" type="number" inputmode="numeric" min="0" placeholder="2" aria-label="Duración"><select id="f-lifeu" aria-label="Unidad de duración"><option value="d">días</option><option value="m">meses</option><option value="a" selected>años</option></select></span>
       </label>
@@ -212,6 +264,7 @@ legend{font-weight:800;padding:0 6px}
     <button type="button" class="btn del" id="f-del" hidden>Eliminar</button>
     <span class="btns" style="margin-inline-start:auto">
       <button type="button" class="btn alt" id="f-cancel">Cancelar</button>
+      <button type="button" class="btn alt" id="f-more" hidden>Guardar y otro</button>
       <button type="submit" class="btn" id="f-save">Guardar</button>
     </span>
   </div>
@@ -270,8 +323,8 @@ legend{font-weight:800;padding:0 6px}
 </form>
 </dialog>
 
-<script src="config.js?v=5"></script>
+<script src="config.js?v=6"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

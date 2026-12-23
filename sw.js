@@ -1,5 +1,5 @@
 // Service worker: avisos push y funcionamiento básico sin conexión.
-const CACHE = 'despensa-v5';
+const CACHE = 'despensa-v6';
 const SHELL = ['./', 'index.html', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {

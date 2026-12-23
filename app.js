@@ -8,6 +8,8 @@ const CACHE_KEY = 'despensa-cache-v1';
 
 let sb = null, me = null, home = null, lastAct = null, lastBy = null, myName = '', offline = false, sections = [], items = [], cur = 'all', loaded = false;
 let editing = null, editingSec = null, photoPath = null, photoFile = null;
+let tab = 'inv', sortMode = 'name';
+try { sortMode = localStorage.getItem('despensa-sort') || 'name'; } catch (e) {}
 const urls = {};      // ruta de foto -> URL firmada
 const chain = {};     // cola de escrituras por producto
 
@@ -40,6 +42,27 @@ function status(it) {
 const parseAlerts = s => [...new Set(String(s||'').split(/[^0-9]+/).filter(Boolean).map(Number))].sort((a,b) => b-a);
 const fmtQ = q => String(Math.round((Number(q)||0)*100)/100).replace('.', ',');
 const byName = (a,b) => (a.name||'').localeCompare(b.name||'', 'es');
+// Orden "por vencer": lo que vence antes arriba; sin fecha y agotados al final
+const expKey = it => { const st = status(it); return st.k === 'out' ? 1e9 : st.n ?? 1e8; };
+const byExp = (a,b) => expKey(a) - expKey(b) || byName(a,b);
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const isFreezer = secId => /congel|freezer/i.test(sections.find(s => s.id === secId)?.name || '');
+// fila de la app -> fila de la base (para deshacer un borrado)
+const toRow = it => ({id: it.id, name: it.name, section_id: it.section || null, zone: it.zone || '', qty: Number(it.qty) || 0, unit: it.unit || 'unid.',
+  made: it.made || null, exp: it.exp || null, stored: it.stored || null, life: it.life || null, life_unit: it.lifeu || 'a',
+  alerts: Array.isArray(it.alerts) ? it.alerts : null, photo: it.photo || null, notes: it.notes || ''});
+
+// ---------- aviso flotante con acciones (deshacer, eliminar) ----------
+let toastT = null, pendingExpire = [];
+function toast(msg, actions = []) {
+  const t = $('toast'); clearTimeout(toastT);
+  pendingExpire.forEach(f => f()); pendingExpire = actions.filter(a => a.onExpire).map(a => a.onExpire);
+  t.innerHTML = '<span>' + esc(msg) + '</span>' + actions.map((a, i) => `<button data-ta="${i}"${a.hi ? ' class="hi"' : ''}>${esc(a.label)}</button>`).join('');
+  t.hidden = false;
+  t.onclick = e => { const b = e.target.closest('button[data-ta]'); if (!b) return; const a = actions[+b.dataset.ta]; hide(); a.fn(); };
+  const hide = () => { t.hidden = true; clearTimeout(toastT); pendingExpire = []; };
+  toastT = setTimeout(() => { t.hidden = true; pendingExpire.forEach(f => f()); pendingExpire = []; }, 7000);
+}
 
 // filas de la base <-> objetos de la app
 const fromItem = r => ({id:r.id, name:r.name, section:r.section_id, zone:r.zone||'', qty:Number(r.qty), unit:r.unit||'',
@@ -69,7 +92,11 @@ function render() {
   for (const it of items) { const st = status(it); if (st.k !== 'out') live++; if (st.k === 'bad') { nb++; rev.push([it,st]); } else if (st.k === 'warn') { nw++; rev.push([it,st]); } }
   $('n-bad').textContent = loaded ? nb : '–'; $('n-warn').textContent = loaded ? nw : '–'; $('n-all').textContent = loaded ? live : '–';
   rev.sort((a,b) => a[1].n - b[1].n);
-  $('review').innerHTML = !loaded ? '' : rev.length ? rev.map(([it]) => rowHTML(it, true)).join('') : '<p class="empty">Todo en orden: nada vencido ni por vencer.</p>';
+  renderDue(); renderShop();
+  const urgent = nb + nw, out = items.filter(it => Number(it.qty) <= 0).length;
+  $('dot-due').hidden = !loaded || !urgent; $('dot-due').textContent = urgent;
+  $('dot-shop').hidden = !loaded || !out; $('dot-shop').textContent = out;
+  $('sort').value = sortMode;
 
   const secs = sortedSecs();
   const cnt = id => items.filter(it => it.section === id && ['bad','warn'].includes(status(it).k)).length;
@@ -83,13 +110,14 @@ function render() {
     $('main').innerHTML = `<div class="card"><h2>Empecemos</h2><p>Crea tus secciones: refrigerador, congeladoras, despensa, frutero… Después puedes cambiarles el nombre, agregar cajones y ajustar los avisos.</p><div class="btns"><button class="btn" id="seed">Crear secciones sugeridas</button><button class="btn alt" data-sec="new">Crear una a mano</button></div></div>`;
     return;
   }
-  const q = $('q').value.trim().toLowerCase();
-  const list = items.filter(it => (cur === 'all' || it.section === cur) && (!q || (it.name||'').toLowerCase().includes(q) || (it.notes||'').toLowerCase().includes(q)));
-  const showSecs = cur === 'all' ? secs.concat(items.some(it => !secOf(it)) ? [{id:'__none', name:'Sin sección', zones:[]}] : []) : secs.filter(s => s.id === cur);
+  const q = norm($('q').value.trim());
+  // Al buscar se busca en TODAS las secciones, aunque haya una elegida
+  const list = items.filter(it => (q || cur === 'all' || it.section === cur) && (!q || norm(it.name).includes(q) || norm(it.notes).includes(q) || norm(it.zone).includes(q)));
+  const showSecs = (cur === 'all' || q) ? secs.concat(items.some(it => !secOf(it)) ? [{id:'__none', name:'Sin sección', zones:[]}] : []) : secs.filter(s => s.id === cur);
   let html = '';
   for (const s of showSecs) {
     const inSec = list.filter(it => s.id === '__none' ? !secOf(it) : it.section === s.id);
-    if (cur === 'all' && !inSec.length && q) continue;
+    if (!inSec.length && q) continue;
     const al = s.alerts?.length ? 'Avisos: ' + s.alerts.join(' y ') + ' días antes' : 'Sin avisos';
     html += `<div class="sechead"><h2>${esc(s.name)}</h2><small>${inSec.length} ${inSec.length === 1 ? "producto" : "productos"}${s.id !== '__none' ? ' · ' + esc(al) : ''}</small></div>`;
     if (!inSec.length) { html += '<p class="sub">Nada registrado aquí todavía.</p>'; continue; }
@@ -99,10 +127,46 @@ function render() {
     for (const [z, g] of groups) {
       if (!g.length) continue;
       if (zones.length) html += `<div class="zone">${esc(z || 'Sin cajón indicado')}</div>`;
-      html += '<div class="list">' + g.sort(byName).map(it => rowHTML(it, false)).join('') + '</div>';
+      html += '<div class="list">' + g.sort(sortMode === 'exp' ? byExp : byName).map(it => rowHTML(it, false)).join('') + '</div>';
     }
   }
   $('main').innerHTML = html || '<p class="sub" style="margin-top:16px">No hay productos que coincidan.</p>';
+}
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Vista "Por vencer": todo lo que vence en los próximos 60 días, agrupado
+function renderDue() {
+  if (!loaded) { $('due').innerHTML = ''; return; }
+  const G = [['bad', 'Vencidos', n => n < 0], ['warn', 'Esta semana', n => n <= 7], ['', 'Este mes', n => n <= 30], ['', 'Próximos 2 meses', n => n <= 60]];
+  const live = items.map(it => [it, status(it)]).filter(([, st]) => st.n != null && st.k !== 'out' && st.n <= 60).sort((a, b) => a[1].n - b[1].n);
+  const used = new Set(); let html = '';
+  for (const [cls, title, test] of G) {
+    const g = live.filter(([it, st]) => !used.has(it.id) && test(st.n));
+    if (!g.length) continue;
+    g.forEach(([it]) => used.add(it.id));
+    html += `<div class="grp ${cls}">${title}<small>${g.length}</small></div><div class="list">` + g.map(([it]) => rowHTML(it, true)).join('') + '</div>';
+  }
+  $('due').innerHTML = html || '<div class="card"><h2>Todo en orden</h2><p>Nada vencido ni por vencer en los próximos 2 meses.</p></div>';
+}
+
+// Vista "Compras": lo que está en cantidad 0
+function shopItems() { return items.filter(it => Number(it.qty) <= 0).sort((a, b) => (secOf(a)?.order ?? 99) - (secOf(b)?.order ?? 99) || byName(a, b)); }
+function renderShop() {
+  if (!loaded) { $('shop').innerHTML = ''; return; }
+  const list = shopItems();
+  $('shop-copy').hidden = !list.length;
+  $('shop').innerHTML = list.length ? '<div class="list" style="margin-top:14px">' + list.map(it => `<div class="shop" data-id="${esc(it.id)}">
+      <div><b>${esc(it.name)}</b><span class="sub">${esc([secOf(it)?.name, it.zone].filter(Boolean).join(' · '))}</span></div>
+      <div class="btns"><button class="mini go" data-bought>Lo compré</button><button class="mini" data-remove aria-label="Quitar ${esc(it.name)} de la lista">Quitar</button></div>
+    </div>`).join('') + '</div>'
+    : '<div class="card"><h2>Lista vacía</h2><p>Cuando algo llegue a 0 con el botón −, aparecerá aquí.</p></div>';
+}
+function setTab(t) {
+  tab = t;
+  for (const [k, id] of [['inv', 'pane-inv'], ['due', 'pane-due'], ['shop', 'pane-shop']]) $(id).hidden = k !== t;
+  document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  try { history.replaceState(null, '', t === 'inv' ? location.pathname + location.search : '#' + ({due: 'vencer', shop: 'compras'})[t]); } catch (e) {}
+  scrollTo(0, 0);
 }
 
 // ---------- datos ----------
@@ -197,6 +261,7 @@ let opened = false;
 function openApp() {
   if (opened) return; opened = true;
   $('app').hidden = false;
+  setTab(location.hash === '#vencer' ? 'due' : location.hash === '#compras' ? 'shop' : 'inv');
   render();
   load().catch(showLoadErr);
   sb.channel('despensa')
@@ -238,20 +303,46 @@ $('f-login').addEventListener('submit', async e => {
 // ---------- clics ----------
 document.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.sec) { const v = t.dataset.sec; if (v === 'new') return openSec(null); cur = v; render(); return; }
+  if (t.dataset.tab) { setTab(t.dataset.tab); return; }
+  if (t.dataset.sec) { const v = t.dataset.sec; if (v === 'new') return openSec(null); cur = v; $('q').value = ''; render(); return; }
+  const srow = t.closest('.shop');
+  if (srow) {
+    const it = items.find(x => x.id === srow.dataset.id); if (!it) return;
+    if ('bought' in t.dataset) return openItem(it, {restock: true});
+    if ('remove' in t.dataset) return removeItem(it);
+  }
   if (t.id === 'seed') { t.disabled = true; await seed(); return; }
   const row = t.closest('.row');
   if (row) {
     const it = items.find(x => x.id === row.dataset.id); if (!it) return;
     if ('open' in t.dataset) return openItem(it);
     if (t.dataset.d) {
-      const q = Math.max(0, (Number(it.qty)||0) + Number(t.dataset.d));
+      const before = Number(it.qty) || 0, q = Math.max(0, before + Number(t.dataset.d));
+      if (q === before) return;
       it.qty = q; render();
       queue(it.id, () => sb.from('items').update({qty: q, ...stamp()}).eq('id', it.id));
+      if (q === 0) toast(it.name + ' se acabó y pasó a Compras', [
+        {label: 'Deshacer', fn: () => { it.qty = before; render(); queue(it.id, () => sb.from('items').update({qty: before, ...stamp()}).eq('id', it.id)); }},
+        {label: 'Eliminar', hi: true, fn: () => removeItem(it)}
+      ]);
     }
   }
 });
 $('q').addEventListener('input', render);
+$('sort').addEventListener('change', () => { sortMode = $('sort').value; try { localStorage.setItem('despensa-sort', sortMode); } catch (e) {} render(); });
+$('shop-copy').addEventListener('click', async e => {
+  const txt = 'Lista de compras (' + (home?.name || 'Mi despensa') + '):\n' + shopItems().map(it => '- ' + it.name).join('\n');
+  try { await navigator.clipboard.writeText(txt); e.currentTarget.textContent = 'Copiada'; } catch (x) { toast('No se pudo copiar en este navegador'); }
+});
+// Eliminar con opción de deshacer durante 7 segundos
+function removeItem(it) {
+  items = items.filter(x => x.id !== it.id); render();
+  const row = toRow(it);
+  queue(it.id, () => sb.from('items').delete().eq('id', it.id));
+  const undo = {label: 'Deshacer', hi: true, fn: () => { items.push(it); render(); queue(it.id, () => sb.from('items').insert({...row, ...stamp()})); }};
+  undo.onExpire = () => { if (it.photo) sb.storage.from('fotos').remove([it.photo]); };
+  toast(it.name + ' eliminado', [undo]);
+}
 $('fab').addEventListener('click', () => { if (!sections.length) return openSec(null); openItem(null); });
 $('edit-sec').addEventListener('click', () => openSec(sections.find(s => s.id === cur)));
 
@@ -278,27 +369,48 @@ function calc() {
   const real = parse($('f-exp').value);
   const e = real || addLife($('f-stored').value, Number($('f-life').value), $('f-lifeu').value);
   $('f-calc').textContent = e ? (real ? 'Vencimiento: ' : 'Vencimiento estimado: ') + fmt(e) + ' · ' + phrase(days(e)) : '';
+  if (real && ($('f-stored').value || $('f-life').value)) $('f-calc').textContent += ' (manda la fecha de vencimiento)';
 }
-function openItem(it) {
-  editing = it; photoFile = null; photoPath = it?.photo || null;
-  $('fi-title').textContent = it ? 'Editar producto' : 'Agregar producto';
+let restock = false;
+function openItem(it, opts = {}) {
+  editing = it; restock = !!opts.restock; photoFile = null; photoPath = it?.photo || null;
+  $('fi-title').textContent = restock ? 'Lo compré: ' + it.name : it ? 'Editar producto' : 'Agregar producto';
   const secs = sortedSecs();
   $('f-sec').innerHTML = secs.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
   $('f-sec').value = it?.section && secOf(it) ? it.section : (cur !== 'all' && secs.some(s => s.id === cur) ? cur : secs[0]?.id);
   fillZones($('f-sec').value, it?.zone || '');
-  $('f-name').value = it?.name || ''; $('f-qty').value = it ? Number(it.qty) : 1; $('f-unit').value = it?.unit || 'unid.';
-  $('f-made').value = it?.made || ''; $('f-exp').value = it?.exp || ''; $('f-stored').value = it?.stored || '';
+  $('f-name').value = it?.name || ''; $('f-qty').value = it && !restock ? Number(it.qty) : 1; $('f-unit').value = it?.unit || 'unid.';
+  const fresh = !it || restock;   // producto nuevo o recién comprado: fechas en blanco
+  $('f-made').value = fresh ? '' : it.made || ''; $('f-exp').value = fresh ? '' : it.exp || '';
+  $('f-stored').value = fresh ? (isFreezer($('f-sec').value) ? ymd(today()) : '') : it.stored || '';
   $('f-life').value = it?.life || ''; $('f-lifeu').value = it?.lifeu || 'a';
   const own = Array.isArray(it?.alerts);
   $('f-al-own').checked = own; $('f-al-sec').checked = !own; $('f-alerts').value = own ? it.alerts.join(', ') : ''; $('f-alerts-l').hidden = !own;
   $('f-notes').value = it?.notes || ''; $('f-photo').value = ''; $('f-err').textContent = '';
   showPrev(photoPath ? urls[photoPath] : null);
   $('f-meta').textContent = it?.updatedAt ? 'Último cambio ' + ago(new Date(it.updatedAt)) + (it.updatedBy && !it.updatedBy.includes('@') ? ' por ' + it.updatedBy : '') : '';
-  $('f-del').hidden = !it; $('f-del').textContent = 'Eliminar'; delete $('f-del').dataset.sure;
+  $('f-del').hidden = !it || restock; $('f-del').textContent = 'Eliminar'; delete $('f-del').dataset.sure;
+  $('f-more').hidden = !!it;
+  if (restock) $('f-meta').textContent = 'Pon la cantidad y las fechas de lo que compraste.';
   secAlertText(); calc(); $('dlg-item').showModal();
 }
 function showPrev(src) { $('f-prev').hidden = !src; if (src) $('f-prev').src = src; $('f-rmphoto').hidden = !src && !photoPath; }
-$('f-sec').addEventListener('change', () => { fillZones($('f-sec').value, ''); secAlertText(); });
+$('f-sec').addEventListener('change', () => {
+  fillZones($('f-sec').value, ''); secAlertText();
+  if ((!editing || restock) && !$('f-stored').value && isFreezer($('f-sec').value)) { $('f-stored').value = ymd(today()); calc(); }
+});
+// Botones rápidos de fechas
+$('q-exp').addEventListener('click', e => {
+  const b = e.target.closest('button[data-exp]'); if (!b) return;
+  const d = today(); d.setDate(d.getDate() + Number(b.dataset.exp)); $('f-exp').value = ymd(d); calc();
+});
+$('q-life').addEventListener('click', e => {
+  const b = e.target.closest('button[data-life]'); if (!b) return;
+  $('f-life').value = b.dataset.life; $('f-lifeu').value = b.dataset.u;
+  if (!$('f-stored').value) $('f-stored').value = ymd(today());
+  calc();
+});
+$('f-today').addEventListener('click', () => { $('f-stored').value = ymd(today()); calc(); });
 for (const i of ['f-exp','f-stored','f-life','f-lifeu']) $(i).addEventListener('input', calc);
 for (const i of ['f-al-sec','f-al-own']) $(i).addEventListener('change', () => { $('f-alerts-l').hidden = !$('f-al-own').checked; });
 $('f-photo').addEventListener('change', () => { const f = $('f-photo').files[0]; if (!f) return; photoFile = f; showPrev(URL.createObjectURL(f)); });
@@ -307,9 +419,7 @@ $('f-cancel').addEventListener('click', () => $('dlg-item').close());
 $('f-del').addEventListener('click', () => {
   const b = $('f-del'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '¿Seguro? Toca otra vez'; return; }
   const it = editing; $('dlg-item').close();
-  items = items.filter(x => x.id !== it.id); render();
-  queue(it.id, () => sb.from('items').delete().eq('id', it.id));
-  if (it.photo) sb.storage.from('fotos').remove([it.photo]);
+  removeItem(it);
 });
 async function shrink(file) {
   try {
@@ -320,8 +430,9 @@ async function shrink(file) {
   } catch (e) { return file; }
 }
 const newId = () => crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c === 'x' ? r : (r&3|8)).toString(16); });
-$('f-item').addEventListener('submit', async e => {
-  e.preventDefault();
+$('f-more').addEventListener('click', () => saveItem(true));
+$('f-item').addEventListener('submit', e => { e.preventDefault(); saveItem(false); });
+async function saveItem(more) {
   const name = $('f-name').value.trim();
   if (!name) { $('f-err').textContent = 'Escribe el nombre del producto.'; $('f-name').focus(); return; }
   if (!$('f-sec').value) { $('f-err').textContent = 'Primero crea una sección.'; return; }
@@ -342,10 +453,18 @@ $('f-item').addEventListener('submit', async e => {
     const id = editing?.id || newId();
     await queue(id, () => editing ? sb.from('items').update(row).eq('id', id) : sb.from('items').insert({id, ...row}));
     if (old && old !== photoPath) sb.storage.from('fotos').remove([old]);
-    $('dlg-item').close(); scheduleLoad();
+    scheduleLoad();
+    if (more) {
+      // Deja sección, cajón, unidad y fechas para cargar rápido el siguiente
+      toast(name + ' guardado');
+      editing = null; photoFile = null; photoPath = null;
+      $('f-name').value = ''; $('f-qty').value = 1; $('f-notes').value = ''; $('f-photo').value = ''; showPrev(null);
+      $('f-err').textContent = ''; $('f-meta').textContent = 'Guardado. Sigue con el siguiente producto.';
+      $('f-name').focus();
+    } else $('dlg-item').close();
   } catch (err) { $('f-err').textContent = 'No se pudo guardar: ' + (err.message || err); }
   finally { save.disabled = false; save.textContent = 'Guardar'; }
-});
+}
 
 // ---------- diálogo de sección ----------
 function openSec(s) {

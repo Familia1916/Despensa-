@@ -18,6 +18,14 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 - El inventario pertenece a un **hogar**: al entrar por primera vez se crea uno nuevo o se une a uno existente con su código de 6 letras (está en ⚙ Ajustes).
 - Cada hogar solo ve sus propios productos, fotos y avisos.
 
+## Uso diario
+
+- **Inventario:** todo por sección y cajón. Se puede ordenar A-Z o por fecha de vencimiento, y el buscador busca en todas las secciones.
+- **Por vencer:** lo que vence en los próximos 2 meses, agrupado en vencidos, esta semana, este mes y próximos 2 meses.
+- **Compras:** lo que llegó a cantidad 0. "Lo compré" lo repone con fechas nuevas y "Copiar lista" la deja lista para pegar en WhatsApp.
+- **Carga rápida:** botones de vencimiento ("En 1 semana", "En 1 mes"…), duraciones según el alimento para lo congelado, y "Guardar y otro" para cargar varios productos seguidos.
+- **Deshacer:** al eliminar algo o dejarlo en 0 aparece un aviso para deshacer durante 7 segundos.
+
 ## Avisos
 
 - **Vencimientos:** el día en que un producto llega a uno de sus días de aviso (por ejemplo, cuando le faltan 60 y 30 días) y el día en que vence.
