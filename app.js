@@ -209,30 +209,70 @@ function stockHTML(name) {
     : ' · <span class="' + (dated.k === 'bad' ? 'bad' : dated.k === 'warn' ? 'warn' : '') + '">' + (dated.n === 0 ? 'uno vence hoy' : 'vence en ' + short(dated.n).toLowerCase()) + '</span>';
   return 'Tienes ' + esc(total) + when;
 }
-function renderShop() {
-  if (!loaded) { $('shop').innerHTML = ''; $('shop-manual').innerHTML = ''; $('shop-sug').innerHTML = ''; return; }
-  const list = shopItems();
-  const man = [...shopping].filter(x => !store || !x.store || x.store === store).sort((a, b) => a.done - b.done || String(a.created_at).localeCompare(String(b.created_at)));
-  const other = shopping.filter(x => store && x.store && x.store !== store && !x.done).length;
-  const done = man.filter(x => x.done).length;
-  $('shop-manual').innerHTML = man.length ? '<div class="list" style="margin-top:12px">' + man.map(x => `<label class="manual${x.done ? ' done' : ''}" data-sid="${esc(x.id)}">
-      <input type="checkbox" ${x.done ? 'checked' : ''} aria-label="${esc(x.name)} en el carro"><span><b>${esc(x.name)}${x.brand ? ' <span class="brand">' + esc(x.brand) + '</span>' : ''}${x.store && x.store !== store ? '<span class="tag">' + esc(x.store) + '</span>' : ''}</b><span class="stock">${stockHTML(x.name)}</span></span>
-      <button type="button" class="mini${x.done ? ' go' : ''}" data-sstore aria-label="Guardar ${esc(x.name)} en el inventario">Guardar</button>
-      <button type="button" class="mini" data-sdel aria-label="Quitar ${esc(x.name)}">✕</button></label>`).join('') + '</div>'
-    + (other ? `<p class="hint" style="margin:8px 2px 0">Hay ${other} ${other === 1 ? 'producto' : 'productos'} anotados para otro supermercado.</p>` : '')
-    + (done ? `<div class="btns" style="margin-top:8px"><button class="mini" id="shop-clear">${done === 1 ? 'Quitar el marcado sin guardarlo' : 'Quitar los ' + done + ' marcados sin guardarlos'}</button></div>` : '') : '';
-  // Sugerencias: lo que está por vencer o vencido y aún no está en la lista
-  const sug = items.map(it => [it, status(it)]).filter(([it, st]) => (st.k === 'bad' || st.k === 'warn') && !man.some(x => !x.done && sameThing(x.name, it.name)))
-    .sort((a, b) => a[1].n - b[1].n).filter(([it], i, arr) => arr.findIndex(([x]) => norm(x.name) === norm(it.name)) === i).slice(0, 10);
-  $('shop-sug').innerHTML = sug.length ? '<div class="grp" style="margin-top:22px">Te conviene reponer<small>por vencer</small></div><div class="sug">'
-    + sug.map(([it, st]) => `<button type="button" data-sadd="${esc(it.name)}">+ ${esc(it.name)}<small class="pill ${st.k}">${short(st.n)}</small></button>`).join('') + '</div>' : '';
-  $('shop-copy').hidden = !list.length && !man.some(x => !x.done);
-  $('shop').innerHTML = list.length ? '<div class="grp" style="margin-top:22px">Se acabaron<small>' + list.length + '</small></div><div class="list">' + list.map(it => `<div class="shop" data-id="${esc(it.id)}">
-      <div><b>${esc(it.name)}</b><span class="sub">${esc([secOf(it)?.name, it.zone].filter(Boolean).join(' · '))}</span></div>
-      <div class="btns"><button class="mini go" data-bought>Lo compré</button><button class="mini" data-remove aria-label="Quitar ${esc(it.name)} de la lista">Quitar</button></div>
-    </div>`).join('') + '</div>'
-    : (man.length ? '' : '<div class="card"><h2>Lista vacía</h2><p>Escribe arriba lo que falta, o deja algo en 0 con el botón − en el inventario.</p></div>');
+// Pasillos del súper: agrupa la lista en el orden en que se suele recorrer
+const AISLE = {'Frutas': 'Frutas y verduras', 'Verduras': 'Frutas y verduras', 'Frutas y verduras': 'Frutas y verduras', 'Panadería': 'Panadería',
+  'Carnes': 'Carnes y pescados', 'Pescados y mariscos': 'Carnes y pescados', 'Fiambres': 'Fiambres y quesos', 'Lácteos y huevos': 'Lácteos y huevos',
+  'Congelados': 'Congelados', 'Arroz y legumbres': 'Despensa', 'Pastas y fideos': 'Despensa', 'Harinas y repostería': 'Despensa', 'Aceites y aderezos': 'Despensa',
+  'Condimentos': 'Despensa', 'Conservas': 'Despensa', 'Desayuno': 'Despensa', 'Despensa': 'Despensa', 'Galletas y snacks': 'Galletas y snacks', 'Bebidas': 'Bebidas',
+  'Limpieza': 'Limpieza y hogar', 'Higiene personal': 'Higiene y bebé', 'Bebé': 'Higiene y bebé', 'Mascotas': 'Mascotas'};
+const AISLES = ['Frutas y verduras', 'Panadería', 'Carnes y pescados', 'Fiambres y quesos', 'Lácteos y huevos', 'Congelados', 'Despensa', 'Galletas y snacks', 'Bebidas', 'Limpieza y hogar', 'Higiene y bebé', 'Mascotas', 'Otros'];
+const aisleOf = name => AISLE[categoryFor(name)] || 'Otros';
+// Lista visible: lo anotado (de esta tienda o sin tienda) + lo que se acabó en el inventario y aún no está anotado
+function shopEntries() {
+  const man = shopping.filter(x => !store || !x.store || x.store === store);
+  const virt = shopItems().filter(it => !shopping.some(x => sameThing(x.name, it.name)))
+    .map(it => ({vid: it.id, id: 'v-' + it.id, name: it.name, brand: it.brand || null, qty: 1, done: false, out: true, created_at: ''}));
+  return [...man.map(x => ({...x, out: shopItems().some(it => sameThing(it.name, x.name))})), ...virt];
 }
+const qtyOf = x => Math.max(1, Number(x.qty) || 1);
+function shopRow(x) {
+  const tags = (x.out ? '<span class="tag">se acabó</span>' : '') + (x.store && x.store !== store ? '<span class="tag">' + esc(x.store) + '</span>' : '');
+  return `<label class="manual${x.done ? ' done' : ''}" data-sid="${esc(x.id)}">
+    <input type="checkbox" ${x.done ? 'checked' : ''} aria-label="${esc(x.name)} en el carro">
+    <span><b>${esc(x.name)}${x.brand ? ' <span class="brand">' + esc(x.brand) + '</span>' : ''}${tags}</b>${x.out ? '<span class="stock">Se terminó en el inventario</span>' : matchStock(x.name).length ? '<span class="stock">' + stockHTML(x.name) + '</span>' : ''}</span>
+    <span class="sq"><button type="button" data-sq="-1" aria-label="Uno menos">−</button><b>${fmtQ(qtyOf(x))}</b><button type="button" data-sq="1" aria-label="Uno más">+</button></span>
+    <button type="button" class="mini x" data-sdel aria-label="Quitar ${esc(x.name)} de la lista">✕</button></label>`;
+}
+function renderShop() {
+  if (!loaded) { $('shop-manual').innerHTML = ''; $('shop-quick').innerHTML = ''; $('shop-prog').innerHTML = ''; $('shop-buy').hidden = true; return; }
+  const all = shopEntries(), todo = all.filter(x => !x.done), cart = all.filter(x => x.done);
+  const other = shopping.filter(x => store && x.store && x.store !== store && !x.done).length;
+  $('shop-how').hidden = !!readFlag('despensa-how-shop');
+  // 1) lo que falta: agrupado por pasillo si la lista es larga
+  let h = '';
+  if (todo.length) {
+    if (todo.length >= 4 && catalog) {   // sin catálogo (aún cargando) no se agrupa, para no poner todo en "Otros"
+      const g = {}; for (const x of todo) (g[aisleOf(x.name)] ||= []).push(x);
+      h += AISLES.filter(k => g[k]).map(k => `<div class="grp">${esc(k)}<small>${g[k].length}</small></div><div class="list">${g[k].map(shopRow).join('')}</div>`).join('');
+    } else h += '<div class="grp">Por comprar<small>' + todo.length + '</small></div><div class="list">' + todo.map(shopRow).join('') + '</div>';
+  }
+  if (cart.length) h += '<div class="grp">En el carro<small>' + cart.length + '</small></div><div class="list">' + cart.map(shopRow).join('') + '</div>';
+  if (other) h += `<p class="hint" style="margin:10px 2px 0">Hay ${other} ${other === 1 ? 'producto anotado' : 'productos anotados'} para otro supermercado.</p>`;
+  if (!all.length) h = '<div class="card"><h2>Tu lista está vacía</h2><p>Escribe arriba lo que falta, o toca una de las sugerencias. Lo que dejes en 0 en el inventario aparece aquí solo.</p></div>';
+  $('shop-manual').innerHTML = h;
+  // 2) avance en el súper
+  const tot = all.length;
+  $('shop-prog').innerHTML = tot && cart.length ? `<div class="prog"><span>En el carro: ${cart.length} de ${tot}${cart.length === tot ? ' · ¡listo!' : ''}</span><i><b style="width:${Math.round(cart.length / tot * 100)}%"></b></i></div>` : '';
+  $('shop-buy').hidden = !cart.length;
+  $('buy-open').textContent = cart.length === 1 ? 'Guardar 1 producto en el inventario' : 'Guardar ' + cart.length + ' productos en el inventario';
+  // 3) sugerencias de un toque: lo que vence pronto y lo que más tienes en casa
+  const listed = n => all.some(x => sameThing(x.name, n));
+  const seenN = new Set(), chips = [];
+  for (const [it, st] of items.map(it => [it, status(it)]).filter(([it, st]) => Number(it.qty) > 0 && st.n != null && st.n <= 14).sort((a, b) => a[1].n - b[1].n)) {
+    const k = stem(it.name); if (seenN.has(k) || listed(it.name)) continue; seenN.add(k);
+    chips.push(`<button type="button" data-sadd="${esc(it.name)}" data-sbrand="${esc(it.brand || '')}">+ ${esc(it.name)}<small class="pill ${st.k}">${short(st.n)}</small></button>`);
+  }
+  const freq = {}; for (const it of items) { const k = stem(it.name); (freq[k] ||= {n: 0, it}).n++; }
+  for (const {it} of Object.values(freq).sort((a, b) => b.n - a.n)) {
+    if (chips.length >= 8) break;
+    const k = stem(it.name); if (seenN.has(k) || listed(it.name) || Number(it.qty) <= 0) continue; seenN.add(k);
+    chips.push(`<button type="button" data-sadd="${esc(it.name)}" data-sbrand="${esc(it.brand || '')}">+ ${esc(it.name)}</button>`);
+  }
+  $('shop-quick').innerHTML = chips.length ? '<div class="quick"><div class="grp">Sugerencias: toca para anotar<small>vence pronto o lo de siempre</small></div><div class="sug">' + chips.join('') + '</div></div>' : '';
+  $('shop-copy').hidden = !todo.length;
+}
+const readFlag = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+
 function setTab(t) {
   tab = t;
   for (const [k, id] of [['inv', 'pane-inv'], ['due', 'pane-due'], ['shop', 'pane-shop']]) $(id).hidden = k !== t;
@@ -275,7 +315,7 @@ function loadCatalog() {
   catLoading = fetch('catalog.json?v=1').then(r => r.json()).then(c => {
     catalog = c;
     for (const [cname, v] of Object.entries(c.cats || {})) for (const p of v.p) catOf.set(norm(p), cname);
-    fillNames();
+    fillNames(); if (tab === 'shop') render();
   }).catch(() => { catLoading = null; });
   return catLoading;
 }
@@ -284,7 +324,7 @@ let stores = null, storesLoading = null;
 const STORE_DATA = {'Jumbo': 'Jumbo', 'Líder': 'Líder', 'Express de Líder': 'Líder'};
 function loadStores() {
   if (stores || storesLoading) return storesLoading;
-  storesLoading = fetch('stores.json?v=1').then(r => r.json()).then(d => { stores = d; showStore(); fillShopNames(); }).catch(() => { storesLoading = null; });
+  storesLoading = fetch('stores.json?v=1').then(r => r.json()).then(d => { stores = d; showStore(); fillShopNames(); if (tab === 'shop') render(); }).catch(() => { storesLoading = null; });
   return storesLoading;
 }
 const storeList = s => (stores && STORE_DATA[s] && stores.s[STORE_DATA[s]]) || [];
@@ -302,7 +342,12 @@ function catalogNames() { return catalog ? Object.values(catalog.cats).flatMap(v
 function categoryFor(name) {
   const n = norm(name).trim(); if (!n || !catalog) return null;
   if (catOf.has(n)) return catOf.get(n);
-  for (const [k, c] of catOf) if (k.startsWith(n) || n.startsWith(k) || sameThing(k, n)) return c;
+  // de lo más parecido a lo menos: mismo singular/plural, empieza igual, contiene ("pan" no debe caer en "mezcla para panqueques")
+  const sn = stem(n);
+  for (const [k, c] of catOf) if (stem(k) === sn) return c;
+  for (const [k, c] of catOf) if (k.startsWith(sn + ' ') || n.startsWith(k + ' ') || stem(k.split(' ')[0]) === sn) return c;
+  for (const [k, c] of catOf) if (k.startsWith(n) || n.startsWith(k)) return c;
+  for (const [k, c] of catOf) if (sameThing(k, n)) return c;
   const sp = allStoreProducts().find(p => norm(p[0]) === n);
   return sp ? sp[2] : null;
 }
@@ -650,12 +695,14 @@ document.addEventListener('click', async e => {
 });
 $('q').addEventListener('input', render);
 $('sort').addEventListener('change', () => { sortMode = $('sort').value; try { localStorage.setItem('despensa-sort', sortMode); } catch (e) {} render(); });
-$('shop-copy').addEventListener('click', async e => {
-  const names = [...shopping.filter(x => !x.done && (!store || !x.store || x.store === store)).map(x => x.name + (x.brand ? ' (' + x.brand + ')' : '')),
-    ...shopItems().filter(it => !shopping.some(x => sameThing(x.name, it.name))).map(it => it.name + (it.brand ? ' (' + it.brand + ')' : ''))];
-  const txt = 'Lista de compras' + (store ? ' · ' + store : '') + ' (' + (home?.name || 'Mi despensa') + '):\n' + names.map(n => '- ' + n).join('\n');
-  const b = e.currentTarget;
-  try { await navigator.clipboard.writeText(txt); b.textContent = 'Copiada'; } catch (x) { toast('No se pudo copiar en este navegador'); }
+$('shop-copy').addEventListener('click', async () => {
+  const todo = shopEntries().filter(x => !x.done), g = {};
+  for (const x of todo) (g[aisleOf(x.name)] ||= []).push(x);
+  const line = x => '- ' + (qtyOf(x) > 1 ? fmtQ(qtyOf(x)) + ' × ' : '') + x.name + (x.brand ? ' (' + x.brand + ')' : '');
+  const txt = 'Lista de compras' + (store ? ' · ' + store : '') + ' · ' + (home?.name || 'Mi despensa') + '\n'
+    + AISLES.filter(k => g[k]).map(k => (todo.length >= 4 ? '\n' + k + ':\n' : '') + g[k].map(line).join('\n')).join('\n');
+  if (navigator.share) { try { await navigator.share({text: txt}); return; } catch (x) { if (x.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(txt); toast('Lista copiada: pégala en WhatsApp'); } catch (x) { toast('No se pudo copiar en este navegador'); }
 });
 // Eliminar = mandar a la papelera (30 días). Deshacer al tiro o recuperar desde Ajustes → Papelera
 function removeItem(it) {
@@ -946,7 +993,7 @@ $('set-name-save').addEventListener('click', async () => {
     if (d.id === 'dlg-set' && $('set-menu').hidden) { setPanel(null); setSummary(); try { history.pushState({dlg: 1}, ''); } catch (e) {} return; }   // de un panel vuelve al menú
     d._popping = true; d.close(); d._popping = false;
   });
-  for (const id of ['dlg-set', 'dlg-homes', 'dlg-trash'])
+  for (const id of ['dlg-set', 'dlg-homes', 'dlg-trash', 'dlg-buy'])
     $(id).addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 })();
 $('copy-code').addEventListener('click', async () => {
@@ -1003,13 +1050,16 @@ $('shop-store-other').addEventListener('change', () => {
   const v = $('shop-store-other').value.trim().slice(0, 40); if (!v) return;
   store = v; try { localStorage.setItem(storeKey(), store); } catch (e) {} $('shop-store-other').value = ''; showStore(); render();
 });
-function addToList(name, brand) {
-  name = String(name || '').trim().slice(0, 80); if (!name) return;
+function addToList(name, brand, opt = {}) {
+  name = String(name || '').trim().slice(0, 80); if (!name) return null;
   brand = String(brand || '').trim().slice(0, 40) || null;
-  if (shopping.some(x => !x.done && sameThing(x.name, name) && (x.store || '') === store && (x.brand || '') === (brand || ''))) { toast(name + ' ya está en la lista'); return; }
-  const row = {id: newId(), name, brand, store: store || null, done: false, created_by: myName || null, created_at: new Date().toISOString()};
+  const dup = shopping.find(x => !x.done && sameThing(x.name, name) && (x.store || '') === store && (x.brand || '') === (brand || ''));
+  if (dup && !opt.quiet) { toast(name + ' ya está en la lista'); return null; }
+  const row = {id: newId(), name, brand, store: store || null, done: !!opt.done, qty: opt.qty || 1, created_by: myName || null, created_at: new Date().toISOString()};
   shopping.push(row); render(); saveCache();
-  write({t: 'shopping', k: 'insert', id: row.id, row: {id: row.id, name, brand, store: row.store, created_by: row.created_by}});
+  write({t: 'shopping', k: 'insert', id: row.id, row: {id: row.id, name, brand, store: row.store, done: row.done, qty: row.qty, created_by: row.created_by}});
+  if (!opt.quiet) toast(name + ' anotado');
+  return row;
 }
 $('shop-new').addEventListener('focus', () => { loadCatalog(); if (STORE_DATA[store]) loadStores(); });
 $('shop-new').addEventListener('input', () => {
@@ -1024,24 +1074,107 @@ $('f-shop').addEventListener('submit', e => {
   const [pn, pb] = splitPick($('shop-new').value.trim());
   addToList(pn, $('shop-brand').value || pb); $('shop-new').value = ''; $('shop-brand').value = ''; $('shop-hint').hidden = true; $('shop-new').focus();
 });
+// Una entrada "se acabó" (aún no anotada) pasa a la lista real al tocarla
+function realEntry(id) {
+  if (!id.startsWith('v-')) return shopping.find(r => r.id === id);
+  const it = items.find(x => x.id === id.slice(2)); if (!it) return null;
+  return addToList(it.name, it.brand, {quiet: true});
+}
 $('pane-shop').addEventListener('change', e => {
   const l = e.target.closest('[data-sid]'); if (!l || e.target.type !== 'checkbox') return;
-  const x = shopping.find(r => r.id === l.dataset.sid); if (!x) return;
+  const x = realEntry(l.dataset.sid); if (!x) return;
   x.done = e.target.checked; render(); saveCache();
   write({t: 'shopping', k: 'update', id: x.id, row: {done: x.done}});
 });
 $('pane-shop').addEventListener('click', e => {
   const add = e.target.closest('[data-sadd]');
-  if (add) { addToList(add.dataset.sadd); return; }
-  const st = e.target.closest('[data-sstore]');
-  if (st) {
+  if (add) { addToList(add.dataset.sadd, add.dataset.sbrand); return; }
+  if (e.target.closest('#shop-how-x')) { try { localStorage.setItem('despensa-how-shop', '1'); } catch (x) {} render(); return; }
+  const q = e.target.closest('[data-sq]');
+  if (q) {
     e.preventDefault();
-    const x = shopping.find(r => r.id === st.closest('[data-sid]').dataset.sid); if (!x) return;
-    shopFrom = x; openItem(null, {name: x.name, brand: x.brand}); return;
+    const x = realEntry(q.closest('[data-sid]').dataset.sid); if (!x) return;
+    x.qty = Math.min(999, Math.max(1, qtyOf(x) + Number(q.dataset.sq))); render(); saveCache();
+    write({t: 'shopping', k: 'update', id: x.id, row: {qty: x.qty}}); return;
   }
   const del = e.target.closest('[data-sdel]');
-  if (del) { e.preventDefault(); const id = del.closest('[data-sid]').dataset.sid; shopping = shopping.filter(r => r.id !== id); render(); saveCache(); write({t: 'shopping', k: 'delete', id}); return; }
-  if (e.target.closest('#shop-clear')) { const ids = shopping.filter(r => r.done).map(r => r.id); shopping = shopping.filter(r => !r.done); render(); saveCache(); ids.forEach(id => write({t: 'shopping', k: 'delete', id})); }
+  if (del) {
+    e.preventDefault();
+    const id = del.closest('[data-sid]').dataset.sid;
+    if (id.startsWith('v-')) { const it = items.find(x => x.id === id.slice(2)); if (it) removeItem(it); return; }   // "se acabó": se va a la papelera (con Deshacer)
+    const x = shopping.find(r => r.id === id); shopping = shopping.filter(r => r.id !== id); render(); saveCache(); write({t: 'shopping', k: 'delete', id});
+    if (x) toast(x.name + ' quitado de la lista', [{label: 'Deshacer', hi: true, fn: () => { shopping.push(x); render(); saveCache(); write({t: 'shopping', k: 'insert', id: x.id, row: {id: x.id, name: x.name, brand: x.brand, store: x.store, done: x.done, qty: qtyOf(x), created_by: x.created_by}}); }}]);
+    return;
+  }
+  if (e.target.closest('#buy-open')) openBuy();
+});
+
+// ---------- guardar la compra en el inventario (todo junto) ----------
+// La última vez que se registró algo parecido: de ahí salen lugar, unidad y duración
+function lastLike(x) {
+  const n = norm(x.name);
+  const same = items.filter(it => norm(it.name) === n), like = same.length ? same : items.filter(it => sameThing(it.name, x.name));
+  return like.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0] || null;
+}
+const LU = {d: ['día', 'días'], m: ['mes', 'meses'], a: ['año', 'años']};
+let buying = [];
+function openBuy() {
+  buying = shopping.filter(x => x.done && (!store || !x.store || x.store === store));
+  if (!buying.length) return;
+  if (!sections.length) { toast('Primero crea una sección en el inventario'); return; }
+  const opts = sortedSecs().flatMap(sx => [`<option value="${esc(sx.id)}|">${esc(sx.name)}</option>`, ...(sx.zones || []).map(z => `<option value="${esc(sx.id)}|${esc(z)}">${esc(sx.name)} · ${esc(z)}</option>`)]).join('');
+  $('buy-list').innerHTML = buying.map(x => {
+    const p = lastLike(x), sec = p && sections.some(s => s.id === p.section) ? p.section : guessSection(x.name) || sortedSecs()[0].id;
+    const where = sec + '|' + (p && p.section === sec ? p.zone || '' : '');
+    const unit = p?.unit || 'unid.';
+    const life = p?.life ? `<span class="life">Lo guardas hoy · dura ${p.life} ${LU[p.lifeu || 'a'][p.life === 1 ? 0 : 1]} (como la última vez)</span>` : '';
+    return `<div class="buyrow" data-bid="${esc(x.id)}" data-where="${esc(where)}">
+      <b>${esc(x.name)}${x.brand ? ' <span class="brand">' + esc(x.brand) + '</span>' : ''}</b>
+      <div class="r"><label style="flex:0 0 auto">Cantidad<span class="r" style="flex-wrap:nowrap"><input class="qn" style="width:80px" type="number" inputmode="decimal" min="0" step="any" value="${qtyOf(x)}"><span>${esc(unitLabel(qtyOf(x), unit))}</span></span></label>
+        <label>Dónde<select data-w>${opts}</select></label></div>
+      ${life || '<label>Vence (opcional)<input type="date" data-e></label><div class="qd">' + [[7, '1 semana'], [30, '1 mes'], [90, '3 meses'], [180, '6 meses'], [365, '1 año']].map(([d, l]) => `<button type="button" data-qd="${d}">${l}</button>`).join('') + '</div>'}
+      <button type="button" class="more" data-bmore>Más datos (fotos, notas, fechas)</button>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('#buy-list .buyrow').forEach(r => { r.querySelector('[data-w]').value = r.dataset.where; });
+  $('buy-err').textContent = ''; $('dlg-buy').showModal();
+}
+$('buy-cancel').addEventListener('click', () => $('dlg-buy').close());
+$('buy-list').addEventListener('click', e => {
+  const qd = e.target.closest('[data-qd]');
+  if (qd) { const d = today(); d.setDate(d.getDate() + Number(qd.dataset.qd)); qd.closest('.buyrow').querySelector('[data-e]').value = ymd(d); return; }
+  const m = e.target.closest('[data-bmore]'); if (!m) return;
+  const x = shopping.find(r => r.id === m.closest('[data-bid]').dataset.bid); if (!x) return;
+  $('dlg-buy').close(); shopFrom = x; openItem(null, {name: x.name, brand: x.brand});
+});
+$('buy-save').addEventListener('click', async () => {
+  const btn = $('buy-save'); btn.disabled = true; $('buy-err').textContent = '';
+  let n = 0;
+  try {
+    for (const r of document.querySelectorAll('#buy-list .buyrow')) {
+      const x = shopping.find(s => s.id === r.dataset.bid); if (!x) continue;
+      const [section_id, zone] = r.querySelector('[data-w]').value.split('|');
+      const qty = Math.max(0, Number(r.querySelector('.qn').value) || 0);
+      const p = lastLike(x), exp = r.querySelector('[data-e]')?.value || null;
+      const dates = p?.life ? {exp: null, stored: ymd(today()), life: p.life, life_unit: p.lifeu || 'a'} : {exp, stored: null, life: null, life_unit: 'a'};
+      // si estaba en el inventario en 0 ("se acabó"), se repone ese mismo producto
+      const out = items.find(it => Number(it.qty) <= 0 && sameThing(it.name, x.name) && (!x.brand || !it.brand || norm(it.brand) === norm(x.brand)));
+      const row = {name: out ? out.name : x.name, brand: x.brand || out?.brand || p?.brand || null, section_id, zone: zone || '', qty, unit: p?.unit || 'unid.',
+        made: null, ...dates, alerts: Array.isArray(p?.alerts) ? p.alerts : null, ...stamp()};
+      const id = out?.id || newId();
+      if (out) await write({t: 'items', k: 'update', id, row});
+      else await write({t: 'items', k: 'insert', id, row: {id, ...row, photo: null, notes: ''}});
+      const local = fromItem({...(out ? {photo: out.photo, notes: out.notes} : {}), ...row, id, updated_at: row.updated_at}); if (out) local.photo = out.photo || null;
+      const ix = items.findIndex(i => i.id === id); if (ix >= 0) items[ix] = local; else items.push(local);
+      shopping = shopping.filter(s => s.id !== x.id); write({t: 'shopping', k: 'delete', id: x.id});
+      n++;
+    }
+    lastAct = new Date(); lastBy = myName;
+    saveCache(); fillNames(); setNote(); render();
+    $('dlg-buy').close();
+    toast(n === 1 ? '1 producto guardado en el inventario' : n + ' productos guardados en el inventario', [{label: 'Ver', hi: true, fn: () => setTab('inv')}]);
+  } catch (err) { $('buy-err').textContent = 'No se pudo guardar todo: ' + (err.message || err) + (n ? ` (${n} sí se guardaron)` : ''); saveCache(); render(); }
+  finally { btn.disabled = false; }
 });
 
 // ---------- mis hogares ----------

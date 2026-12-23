@@ -116,7 +116,6 @@ header{background:var(--main);color:#fff;padding:calc(10px + env(safe-area-inset
 .shop,.manual{display:grid;gap:10px;align-items:center;padding:8px 8px 8px 14px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);min-height:56px}
 .shop{grid-template-columns:minmax(0,1fr) auto}
 .shop b,.manual b{overflow-wrap:anywhere;font-weight:650}
-.manual{grid-template-columns:auto minmax(0,1fr) auto auto}
 .manual.done{background:color-mix(in srgb,var(--ok-bg) 60%,var(--card))}
 .stock{display:block;font-size:12.5px;color:var(--mut);margin:2px 0 0;line-height:1.3}
 .stock .bad{color:var(--bad);font-weight:700}.stock .warn{color:var(--warn);font-weight:700}
@@ -147,6 +146,30 @@ dialog{border:0;border-radius:22px;padding:0;width:min(560px,calc(100vw - 20px))
 .menu>button:active{background:color-mix(in srgb,var(--line) 50%,transparent)}
 .chk{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-weight:600}.chk input{width:22px;height:22px;min-height:0;margin:1px 0 0;flex:none}
 .panel{display:flex;flex-direction:column;gap:12px}
+.howto{background:color-mix(in srgb,var(--main) 9%,var(--card));border-radius:18px;padding:14px 16px;margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.howto ol{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:4px;color:var(--ink)}
+.howto .mini{align-self:flex-start;margin-top:4px}
+.quick{margin-top:16px}.quick .grp{margin:0 2px 8px}
+.sug button.out{border-style:solid;border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
+.prog{margin:18px 2px 0;display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:14.5px}
+.prog i{display:block;height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.prog i b{display:block;height:100%;background:var(--main);border-radius:99px;transition:width .25s}
+.manual{grid-template-columns:auto minmax(0,1fr) auto auto}
+.manual input[type=checkbox]{width:28px;height:28px}
+.sq{display:flex;align-items:center;gap:2px}
+.sq button{width:30px;height:32px;border-radius:10px;border:0;background:var(--soft);font-size:18px;font-weight:700;color:var(--ink);padding:0}
+.sq b{min-width:22px;text-align:center;font-variant-numeric:tabular-nums}
+.manual .x{width:34px;height:34px;padding:0;border-radius:10px}
+.buybar{position:sticky;margin-bottom:8px;bottom:calc(84px + env(safe-area-inset-bottom));margin-top:16px;z-index:3}
+.buybar .btn{width:100%;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.buylist{display:flex;flex-direction:column;gap:10px}
+.buyrow{border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.buyrow .r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.buyrow .r>label{flex:1 1 140px;font-size:13.5px}
+.buyrow input.qn{width:76px;flex:none;text-align:center}
+.buyrow .qd{display:flex;gap:6px;flex-wrap:wrap}.buyrow .qd button{min-height:34px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:13px;font-weight:600;color:var(--ink)}
+.buyrow .life{font-size:13.5px;color:var(--mut)}
+.buyrow .more{align-self:flex-start;border:0;background:none;color:var(--hi);font-weight:700;padding:4px 0;min-height:0;text-decoration:underline}
 dialog::backdrop{background:rgba(5,15,15,.5)}
 dialog[open]{animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(24px);opacity:.4}}
@@ -280,7 +303,16 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 </section>
 
 <section id="pane-shop" class="wrap pane" hidden aria-label="Compras">
-  <div class="sechead"><h2>Lista de compras</h2><button class="mini" id="shop-copy">Copiar lista</button></div>
+  <div class="sechead"><h2>Compras</h2><button class="mini" id="shop-copy">Compartir lista</button></div>
+  <div class="howto" id="shop-how" hidden>
+    <b>Así se usa</b>
+    <ol>
+      <li><b>Anota</b> lo que falta: escríbelo abajo o toca una sugerencia.</li>
+      <li><b>En el súper</b>, toca cada producto cuando lo eches al carro.</li>
+      <li><b>En casa</b>, toca "Guardar en el inventario" y queda todo guardado.</li>
+    </ol>
+    <button type="button" class="mini" id="shop-how-x">Entendido</button>
+  </div>
   <label class="storebar">Voy a
     <select id="shop-store" aria-label="Supermercado">
       <option value="">Cualquier supermercado</option>
@@ -292,15 +324,15 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
   <input id="shop-store-other" hidden placeholder="Nombre del supermercado" aria-label="Otro supermercado" style="margin-top:8px">
   <p class="hint" id="shop-src" hidden style="margin:6px 2px 0"></p>
   <form class="addrow" id="f-shop" novalidate>
-    <input id="shop-new" list="shopnames" placeholder="Producto: arroz, tallarines…" aria-label="Producto para la lista" autocomplete="off">
+    <input id="shop-new" list="shopnames" placeholder="¿Qué falta? Ej.: leche, arroz…" aria-label="Producto para la lista" autocomplete="off" enterkeyhint="done">
     <input id="shop-brand" list="brands" placeholder="Marca (opcional)" aria-label="Marca, opcional" autocomplete="off">
-    <button class="btn">Agregar</button>
+    <button class="btn">Anotar</button>
   </form>
   <p class="stock" id="shop-hint" hidden></p>
+  <div id="shop-prog"></div>
   <div id="shop-manual"></div>
-  <div id="shop"></div>
-  <div id="shop-sug"></div>
-  <p class="hint" style="margin:14px 0 0">Marca lo que vas echando al carro. Al llegar a casa, toca "Guardar" en cada uno para pasarlo al inventario con su fecha y lugar.</p>
+  <div class="buybar" id="shop-buy" hidden><button type="button" class="btn" id="buy-open">Guardar en el inventario</button></div>
+  <div id="shop-quick"></div>
 </section>
 
 
@@ -475,6 +507,18 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 </form>
 </dialog>
 
+<dialog id="dlg-buy">
+<form id="f-buy" novalidate onsubmit="return false">
+  <h2 tabindex="-1" autofocus>Guardar compra</h2>
+  <p class="hint" style="margin:0">Revisa cuánto compraste y dónde lo vas a guardar. La fecha de vencimiento es opcional: ponla ahora o después.</p>
+  <div id="buy-list" class="buylist"></div>
+  <p class="err" id="buy-err"></p>
+  <div class="foot">
+    <button type="button" class="btn alt" id="buy-cancel">Cancelar</button>
+    <button type="button" class="btn" id="buy-save">Guardar todo</button>
+  </div>
+</form>
+</dialog>
 <dialog id="dlg-trash">
 <form novalidate onsubmit="return false">
   <h2>Papelera</h2>
@@ -487,8 +531,8 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 </form>
 </dialog>
 
-<script src="config.js?v=17" defer></script>
+<script src="config.js?v=18" defer></script>
 <script src="lib/supabase.js?v=2.119.2" defer></script>
-<script src="app.js?v=17" defer></script>
+<script src="app.js?v=18" defer></script>
 </body>
 </html>
