@@ -105,6 +105,10 @@ function short(n) {
   if (n < 730) return Math.round(n / 30.4) + ' meses';
   return (n / 365).toFixed(1).replace('.0', '').replace('.', ',') + ' años';
 }
+const seenKey = () => 'despensa-seen-' + (home?.id || '');
+function readSeen() { try { const v = JSON.parse(localStorage.getItem(seenKey())); if (v?.due && v?.shop) return v; } catch (e) {} return {due: [], shop: []}; }
+let seenJSON = '';
+function saveSeen(v) { const j = JSON.stringify(v); if (j === seenJSON) return; seenJSON = j; try { localStorage.setItem(seenKey(), j); } catch (e) {} }
 const sortedSecs = () => [...sections].sort((a,b) => (a.order??0)-(b.order??0) || byName(a,b));
 
 // Dibuja como máximo una vez por cuadro aunque lleguen varios cambios juntos
@@ -116,11 +120,19 @@ function draw() {
   $('n-bad').textContent = loaded ? nb : '–'; $('n-warn').textContent = loaded ? nw : '–'; $('n-all').textContent = loaded ? live : '–';
   rev.sort((a,b) => a[1].n - b[1].n);
   if (tab === 'due') renderDue(); else if (tab === 'shop') renderShop();   // solo la pestaña que se ve
-  const urgent = nb + nw, out = items.filter(it => Number(it.qty) <= 0).length + shopping.filter(x => !x.done).length;
-  // número en el ícono de la app (Android y iPhone con la app instalada)
-  if (loaded && 'setAppBadge' in navigator) (urgent ? navigator.setAppBadge(urgent) : navigator.clearAppBadge()).catch(() => {});
-  $('dot-due').hidden = !loaded || !urgent; $('dot-due').textContent = urgent;
-  $('dot-shop').hidden = !loaded || !out; $('dot-shop').textContent = out;
+  // Números en las pestañas: solo lo NUEVO desde la última vez que abriste esa pestaña.
+  // Un producto vuelve a contar si cambia de estado (por ejemplo, de "por vencer" a "vencido").
+  const dueKeys = rev.map(([it, st]) => it.id + ':' + st.k);
+  const shopKeys = [...items.filter(it => Number(it.qty) <= 0).map(it => it.id), ...shopping.filter(x => !x.done).map(x => x.id)];
+  const seen = readSeen();
+  if (loaded && tab === 'due') seen.due = dueKeys;
+  if (loaded && tab === 'shop') seen.shop = shopKeys;
+  if (loaded && (tab === 'due' || tab === 'shop')) saveSeen(seen);
+  const newDue = dueKeys.filter(k => !seen.due.includes(k)).length, newShop = shopKeys.filter(k => !seen.shop.includes(k)).length;
+  // número en el ícono de la app (Android y iPhone con la app instalada): lo mismo, solo lo nuevo
+  if (loaded && 'setAppBadge' in navigator) (newDue ? navigator.setAppBadge(newDue) : navigator.clearAppBadge()).catch(() => {});
+  $('dot-due').hidden = !loaded || !newDue; $('dot-due').textContent = newDue;
+  $('dot-shop').hidden = !loaded || !newShop; $('dot-shop').textContent = newShop;
   $('sort').value = sortMode;
 
   const secs = sortedSecs();
@@ -551,6 +563,8 @@ function openItem(it, opts = {}) {
   // modo según lo que ya tiene el producto, o congelado si es una congeladora
   setMode(!fresh ? (it.exp ? 'exp' : (it.stored || it.life) ? 'life' : (isFreezer($('f-sec').value) ? 'life' : 'exp')) : isFreezer($('f-sec').value) ? 'life' : 'exp');
   if (dateMode === 'life' && fresh && !$('f-stored').value) $('f-stored').value = ymd(today());
+  const stNow = it && !restock ? status(it).k : '';
+  $('f-check').hidden = !(stNow === 'bad' || stNow === 'warn');
   $('f-more-box').open = !!(it && !restock && (it.made || it.notes || it.photo || Array.isArray(it.alerts)));
   secAlertText(); calc(); $('dlg-item').showModal();
 }
@@ -568,6 +582,12 @@ $('q-life').addEventListener('click', e => {
   const b = e.target.closest('button[data-life]'); if (!b) return;
   $('f-life').value = b.dataset.life; $('f-lifeu').value = b.dataset.u;
   setMode('life', true);
+});
+// "Sigue bueno": nueva fecha desde hoy, para productos frescos revisados a ojo
+$('f-check').addEventListener('click', e => {
+  const b = e.target.closest('button[data-ok]'); if (!b) return;
+  setMode('exp'); const d = today(); d.setDate(d.getDate() + Number(b.dataset.ok)); $('f-exp').value = ymd(d); calc();
+  $('f-check').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
 });
 $('f-today').addEventListener('click', () => { $('f-stored').value = ymd(today()); calc(); });
 // Al elegir un nombre ya conocido, copia sección, cajón, unidad, duración y avisos del último igual
