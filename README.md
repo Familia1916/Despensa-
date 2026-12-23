@@ -69,3 +69,12 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 - Jumbo: unos 426 productos de lácteos, congelados, carnes, pescados, fiambres y quesos, despensa, frutas y verduras, panadería, bebidas, snacks, limpieza, higiene y mascotas.
 - Líder (también para Express de Líder): pocos productos, porque su página bloquea la lectura automática. Solo se usó lo visible en resultados de búsqueda.
 - Santa Isabel, Tottus, Unimarc y otros: sin datos propios todavía. Usan el catálogo general.
+
+## Olvidé mi clave
+
+En la pantalla de entrada, "Olvidé mi clave" manda un correo con un código de 6 dígitos para crear una clave nueva. También funciona si el correo trae un enlace en vez del código.
+
+Para que llegue a cualquier correo hace falta configurar en Supabase (Authentication):
+1. **SMTP propio** (Emails → SMTP Settings). El servicio de correo que trae Supabase solo envía a los miembros del equipo del proyecto y pocas veces por hora.
+2. **Plantilla "Reset password"** con `{{ .Token }}` para que el correo traiga el código.
+3. **URL Configuration**: Site URL y Redirect URLs = https://familia1916.github.io/Despensa-/

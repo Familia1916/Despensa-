@@ -187,6 +187,7 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 #login,.gate{min-height:100dvh;display:grid;place-items:center;background:var(--main);padding:20px}
 #login form,.gate form{background:var(--card);border-radius:24px;width:min(420px,100%)}
 #login form::before,.gate form::before{display:none}
+#r-step2:not([hidden]){display:grid;gap:14px}
 #login h1,.gate h1{margin:0;font-size:32px;line-height:1.05}
 </style>
 </head>
@@ -202,6 +203,21 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
     <p class="err" id="l-err"></p>
     <button class="btn" id="l-btn">Entrar</button>
     <button type="button" class="ghost" id="l-mode">¿Primera vez? Crear mi cuenta</button>
+    <button type="button" class="ghost" id="l-forgot">Olvidé mi clave</button>
+  </form>
+  <form id="f-reset" novalidate hidden>
+    <h1>Nueva clave</h1>
+    <p class="hint" id="r-hint" style="margin:0">Escribe tu correo y te mandamos un código para crear una clave nueva.</p>
+    <label id="r-email-l">Correo<input id="r-email" type="email" autocomplete="username" inputmode="email"></label>
+    <button type="button" class="btn" id="r-send">Enviarme el código</button>
+    <div id="r-step2" hidden>
+      <label id="r-code-l">Código del correo<input id="r-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Ej.: 123456"></label>
+      <label>Clave nueva<input id="r-pass" type="password" autocomplete="new-password"></label>
+      <label>Repite la clave nueva<input id="r-pass2" type="password" autocomplete="new-password"></label>
+      <button type="button" class="btn" id="r-save">Guardar clave nueva</button>
+    </div>
+    <p class="err" id="r-err"></p>
+    <button type="button" class="ghost" id="r-back">Volver a entrar</button>
   </form>
 </div>
 
@@ -455,8 +471,8 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 </form>
 </dialog>
 
-<script src="config.js?v=14" defer></script>
+<script src="config.js?v=15" defer></script>
 <script src="lib/supabase.js?v=2.119.2" defer></script>
-<script src="app.js?v=14" defer></script>
+<script src="app.js?v=15" defer></script>
 </body>
 </html>

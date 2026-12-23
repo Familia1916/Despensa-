@@ -442,10 +442,15 @@ async function start() {
     document.body.innerHTML = '<div class="card wrap"><h2>Falta configurar</h2><p>Completa config.js con los datos de Supabase.</p></div>';
     return;
   }
+  const fromLink = /type=recovery/.test(location.hash);   // abrió el enlace del correo para cambiar la clave
   sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, {auth: {persistSession: true, autoRefreshToken: true}});
   const { data } = await sb.auth.getSession();
-  if (data.session) enter(data.session.user); else { $('login').hidden = false; }
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
+  if (fromLink && data.session) { history.replaceState(null, '', location.pathname); $('login').hidden = false; showReset('link'); }
+  else if (data.session) enter(data.session.user); else { $('login').hidden = false; }
+  sb.auth.onAuthStateChange((ev) => {
+    if (ev === 'SIGNED_OUT' && !resetting) location.reload();
+    if (ev === 'PASSWORD_RECOVERY' && !entered) { $('login').hidden = false; showReset('link'); }
+  });
 }
 let entered = false;
 async function enter(user) {
@@ -542,6 +547,56 @@ $('f-login').addEventListener('submit', async e => {
   $('l-btn').disabled = false;
   if (error) { $('l-err').textContent = 'No se pudo entrar: revisa el correo y la clave.'; return; }
   enter(data.user);
+});
+
+// ---------- olvidé mi clave: código al correo ----------
+let resetting = false;
+function showReset(mode) {
+  resetting = true; $('f-login').hidden = true; $('f-reset').hidden = false; $('r-err').textContent = '';
+  const link = mode === 'link';
+  $('r-email-l').hidden = $('r-send').hidden = link; $('r-code-l').hidden = link;
+  $('r-step2').hidden = !link && mode !== 'code';
+  $('r-send').textContent = mode === 'code' ? 'Mandar otro código' : 'Enviarme el código'; $('r-send').className = mode === 'code' ? 'ghost' : 'btn';
+  if (mode === 'code') $('r-step2').after($('r-send'));
+  $('r-hint').textContent = link ? 'Escribe tu clave nueva.' : mode === 'code'
+    ? 'Te mandamos un correo. Escribe aquí el código que trae (revisa también Spam). Si en vez de código trae un enlace, ábrelo en este celular.'
+    : 'Escribe tu correo y te mandamos un código para crear una clave nueva.';
+}
+$('l-forgot').addEventListener('click', () => { $('r-email').value = $('l-email').value.trim(); showReset('email'); $('r-email').focus(); });
+$('r-back').addEventListener('click', async () => {
+  if (!$('r-email-l').hidden || !(await sb.auth.getSession()).data.session) { resetting = false; $('f-reset').hidden = true; $('f-login').hidden = false; return; }
+  await sb.auth.signOut(); location.reload();
+});
+$('r-send').addEventListener('click', async () => {
+  const email = $('r-email').value.trim(); $('r-err').textContent = '';
+  if (!/^\S+@\S+\.\S+$/.test(email)) { $('r-err').textContent = 'Escribe tu correo.'; return; }
+  $('r-send').disabled = true;
+  const { error } = await sb.auth.resetPasswordForEmail(email, {redirectTo: location.origin + location.pathname});
+  $('r-send').disabled = false;
+  if (error) {
+    const m = (error.code || '') + ' ' + error.message;
+    $('r-err').textContent = /rate|429|seconds/i.test(m) ? 'Ya se mandaron varios correos. Espera unos minutos y vuelve a intentar.'
+      : /not.?authorized/i.test(m) ? 'Por ahora el sistema no puede mandar correos a esa dirección. Pídele ayuda a quien administra la app.'
+      : 'No se pudo mandar el correo: ' + error.message;
+    return;
+  }
+  showReset('code'); $('r-code').focus();
+});
+$('r-save').addEventListener('click', async () => {
+  const email = $('r-email').value.trim(), code = $('r-code').value.replace(/\s/g, ''), pass = $('r-pass').value, viaCode = !$('r-code-l').hidden;
+  $('r-err').textContent = '';
+  if (viaCode && code.length < 6) { $('r-err').textContent = 'Escribe el código que llegó al correo.'; return; }
+  if (pass.length < 6) { $('r-err').textContent = 'La clave debe tener al menos 6 caracteres.'; return; }
+  if (pass !== $('r-pass2').value) { $('r-err').textContent = 'Las claves no coinciden.'; return; }
+  $('r-save').disabled = true;
+  if (viaCode) {
+    const v = await sb.auth.verifyOtp({email, token: code, type: 'recovery'});
+    if (v.error) { $('r-save').disabled = false; $('r-err').textContent = 'El código no sirve o ya venció. Pide uno nuevo.'; return; }
+  }
+  const { data, error } = await sb.auth.updateUser({password: pass});
+  $('r-save').disabled = false;
+  if (error) { $('r-err').textContent = /different|same/i.test(error.message) ? 'La clave nueva tiene que ser distinta a la anterior.' : 'No se pudo cambiar la clave: ' + error.message; return; }
+  resetting = false; toast('Clave cambiada'); enter(data.user);
 });
 
 // ---------- clics ----------
