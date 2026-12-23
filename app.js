@@ -71,20 +71,39 @@ const fromItem = r => ({id:r.id, name:r.name, section:r.section_id, zone:r.zone|
 const fromSec = r => ({id:r.id, name:r.name, zones:r.zones||[], alerts:r.alerts||[], order:r.sort??0});
 
 // ---------- dibujo ----------
+// Las filas que no cambiaron se reutilizan en vez de volver a armarlas
+const rowCache = new WeakMap();
 function rowHTML(it, showSec) {
+  const key = (showSec ? 1 : 0) + '|' + it.qty + '|' + it.unit + '|' + (it.photo ? urls[it.photo] || '' : '') + '|' + today().getTime() + '|' + (secOf(it)?.name || '') + '|' + JSON.stringify(alertsOf(it));
+  const c = rowCache.get(it); if (c && c.k === key) return c.h;
+  const h = buildRow(it, showSec); rowCache.set(it, {k: key, h}); return h;
+}
+function buildRow(it, showSec) {
   const st = status(it), sec = secOf(it);
   const src = it.photo && urls[it.photo];
   const img = src ? `<img src="${esc(src)}" alt="" loading="lazy">` : esc((it.name||'?').trim().charAt(0).toUpperCase());
-  const where = showSec ? [sec?.name, it.zone].filter(Boolean).join(' · ') : '';   // en el inventario el cajón ya va como título
-  let when;
-  if (st.k === 'out') when = 'Agotado';
-  else if (st.k === 'none') when = 'Sin fecha de vencimiento';
-  else { const cls = st.k === 'bad' ? 't-bad' : st.k === 'warn' ? 't-warn' : ''; when = (parse(it.exp) ? 'Vence ' : 'Aprox. ') + fmt(st.e) + ' · <span class="'+cls+'">' + phrase(st.n) + '</span>'; }
+  const where = showSec ? [it.zone, sec?.name].filter(Boolean).join(' · ') : '';   // primero el cajón: es lo que distingue productos repetidos   // en el inventario el cajón ya va como título
+  // etiqueta corta de estado + fecha
+  let pill, date = '';
+  if (st.k === 'out') pill = 'Agotado';
+  else if (st.k === 'none') pill = 'Sin fecha';
+  else { pill = short(st.n); date = (parse(it.exp) ? '' : '≈ ') + fmt(st.e); }
+  // en listas mezcladas (Por vencer, búsquedas) importa más DÓNDE está que la fecha exacta
+  const meta = `<span class="meta"><span class="pill ${st.k}">${pill}</span><span>${esc(where || date)}</span></span>`;
   return `<div class="row ${st.k}" data-id="${esc(it.id)}">
-    <button class="thumb" data-open aria-label="Abrir ${esc(it.name)}">${img}</button>
-    <button class="info" data-open><b>${esc(it.name)}</b><span class="sub">${where ? esc(where)+'<br>' : ''}${when}</span></button>
+    <button class="thumb" data-open aria-label="Abrir ${esc(it.name)}" tabindex="-1">${img}</button>
+    <button class="info" data-open><b>${esc(it.name)}</b>${meta}</button>
     <div class="qty"><button data-d="-1" aria-label="Quitar uno">−</button><span data-qopen role="button" tabindex="0" aria-label="Cambiar cantidad"><b>${esc(fmtQ(it.qty))}</b>${esc(it.unit||'')}</span><button data-d="1" aria-label="Agregar uno">+</button></div>
   </div>`;
+}
+// "3 días", "Vence hoy", "Vencido", "5 meses"
+function short(n) {
+  if (n < 0) return 'Vencido';
+  if (n === 0) return 'Vence hoy';
+  if (n === 1) return 'Mañana';
+  if (n < 60) return n + ' días';
+  if (n < 730) return Math.round(n / 30.4) + ' meses';
+  return (n / 365).toFixed(1).replace('.0', '').replace('.', ',') + ' años';
 }
 const sortedSecs = () => [...sections].sort((a,b) => (a.order??0)-(b.order??0) || byName(a,b));
 
@@ -125,16 +144,17 @@ function draw() {
     const inSec = list.filter(it => s.id === '__none' ? !secOf(it) : it.section === s.id);
     if (!inSec.length && (q || cur === 'all')) { if (!q && s.id !== '__none') empties.push(s.name); continue; }
     const al = s.alerts?.length ? 'Avisos: ' + s.alerts.join(' y ') + ' días antes' : 'Sin avisos';
-    html += `<div class="sechead"><h2>${esc(s.name)}</h2><small>${inSec.length} ${inSec.length === 1 ? "producto" : "productos"}${s.id !== '__none' ? ' · ' + esc(al) : ''}</small></div>`;
-    if (!inSec.length) { html += '<p class="sub">Nada registrado aquí todavía.</p>'; continue; }
+    html += `<section class="sec"><div class="sechead"><h2>${esc(s.name)}</h2><small>${inSec.length} ${inSec.length === 1 ? "producto" : "productos"}${s.id !== '__none' ? ' · ' + esc(al) : ''}</small></div>`;
+    if (!inSec.length) { html += '<p class="sub">Nada registrado aquí todavía.</p></section>'; continue; }
     const zones = [...(s.zones||[])];
     for (const it of inSec) if (it.zone && !zones.includes(it.zone)) zones.push(it.zone);
     const groups = zones.map(z => [z, inSec.filter(it => it.zone === z)]).concat([['', inSec.filter(it => !it.zone)]]);
     for (const [z, g] of groups) {
       if (!g.length) continue;
-      if (zones.length) html += `<div class="zone">${esc(z || 'Sin cajón indicado')}</div>`;
+      if (zones.length) html += `<div class="zone"><span>${esc(z || 'Sin cajón indicado')}</span><span>${g.length}</span></div>`;
       html += '<div class="list">' + g.sort(sortMode === 'exp' ? byExp : byName).map(it => rowHTML(it, false)).join('') + '</div>';
     }
+    html += '</section>';
   }
   if (empties.length) html += `<p class="empties">Sin productos: ${esc(empties.join(', '))}. Elige una sección arriba para agregarle productos.</p>`;
   $('main').innerHTML = html || '<p class="sub" style="margin-top:16px">No hay productos que coincidan.</p>';
@@ -362,7 +382,7 @@ async function switchHome(id) {
   if (error) { $('nh-err').textContent = isNetErr(error) ? 'Necesitas conexión para cambiar de hogar.' : 'No se pudo: ' + error.message; return; }
   $('dlg-homes').close(); await enterHome({id}); toast('Ahora estás en ' + home.name);
 }
-const setHomeBtn = () => { $('home-btn').textContent = (home?.name || 'Mi hogar') + (homes.length > 1 ? '  ▾ cambiar' : '  ▾'); };
+const setHomeBtn = () => { $('home-btn').innerHTML = esc(home?.name || 'Mi despensa') + `<small>${homes.length > 1 ? 'cambiar ▾' : '▾'}</small>`; };
 async function pickHome(fn, arg, btn) {
   $('h-err').textContent = ''; btn.disabled = true;
   const { data, error } = await sb.rpc(fn, arg);
@@ -491,11 +511,21 @@ function fillZones(secId, val) {
   $('f-zone').value = val || '';
 }
 function secAlertText() { const s = sections.find(x => x.id === $('f-sec').value); const a = s?.alerts || DEF; $('f-al-sec-t').textContent = 'Usar los de la sección (' + (a.length ? a.join(' y ') + ' días antes' : 'sin avisos') + ')'; }
+// Modo de fecha: "Tiene fecha" (vencimiento impreso) o "Lo congelé o envasé" (fecha de guardado + duración)
+let dateMode = 'exp';
+function setMode(m, fill) {
+  dateMode = m;
+  $('m-exp').setAttribute('aria-pressed', m === 'exp'); $('m-life').setAttribute('aria-pressed', m === 'life');
+  $('box-exp').hidden = m !== 'exp'; $('box-life').hidden = m !== 'life';
+  if (m === 'life' && fill && !$('f-stored').value) $('f-stored').value = ymd(today());
+  calc();
+}
+$('m-exp').addEventListener('click', () => setMode('exp'));
+$('m-life').addEventListener('click', () => setMode('life', true));
 function calc() {
-  const real = parse($('f-exp').value);
+  const real = dateMode === 'exp' ? parse($('f-exp').value) : null;
   const e = real || addLife($('f-stored').value, Number($('f-life').value), $('f-lifeu').value);
   $('f-calc').textContent = e ? (real ? 'Vencimiento: ' : 'Vencimiento estimado: ') + fmt(e) + ' · ' + phrase(days(e)) : '';
-  if (real && ($('f-stored').value || $('f-life').value)) $('f-calc').textContent += ' (manda la fecha de vencimiento)';
 }
 let restock = false;
 function openItem(it, opts = {}) {
@@ -518,12 +548,16 @@ function openItem(it, opts = {}) {
   $('f-del').hidden = !it || restock; $('f-del').textContent = 'Eliminar'; delete $('f-del').dataset.sure;
   $('f-more').hidden = !!it;
   if (restock) $('f-meta').textContent = 'Pon la cantidad y las fechas de lo que compraste.';
+  // modo según lo que ya tiene el producto, o congelado si es una congeladora
+  setMode(!fresh ? (it.exp ? 'exp' : (it.stored || it.life) ? 'life' : (isFreezer($('f-sec').value) ? 'life' : 'exp')) : isFreezer($('f-sec').value) ? 'life' : 'exp');
+  if (dateMode === 'life' && fresh && !$('f-stored').value) $('f-stored').value = ymd(today());
+  $('f-more-box').open = !!(it && !restock && (it.made || it.notes || it.photo || Array.isArray(it.alerts)));
   secAlertText(); calc(); $('dlg-item').showModal();
 }
 function showPrev(src) { $('f-prev').hidden = !src; if (src) $('f-prev').src = src; $('f-rmphoto').hidden = !src && !photoPath; }
 $('f-sec').addEventListener('change', () => {
   fillZones($('f-sec').value, ''); secAlertText();
-  if ((!editing || restock) && !$('f-stored').value && isFreezer($('f-sec').value)) { $('f-stored').value = ymd(today()); calc(); }
+  if ((!editing || restock) && !$('f-exp').value && !$('f-life').value) setMode(isFreezer($('f-sec').value) ? 'life' : 'exp', true);
 });
 // Botones rápidos de fechas
 $('q-exp').addEventListener('click', e => {
@@ -533,8 +567,7 @@ $('q-exp').addEventListener('click', e => {
 $('q-life').addEventListener('click', e => {
   const b = e.target.closest('button[data-life]'); if (!b) return;
   $('f-life').value = b.dataset.life; $('f-lifeu').value = b.dataset.u;
-  if (!$('f-stored').value) $('f-stored').value = ymd(today());
-  calc();
+  setMode('life', true);
 });
 $('f-today').addEventListener('click', () => { $('f-stored').value = ymd(today()); calc(); });
 // Al elegir un nombre ya conocido, copia sección, cajón, unidad, duración y avisos del último igual
@@ -545,7 +578,7 @@ $('f-name').addEventListener('input', () => {
   if (!prev) return;
   if (prev.section && sections.some(x => x.id === prev.section)) { $('f-sec').value = prev.section; fillZones(prev.section, prev.zone); secAlertText(); }
   $('f-unit').value = prev.unit || 'unid.';
-  if (prev.life) { $('f-life').value = prev.life; $('f-lifeu').value = prev.lifeu || 'a'; if (!$('f-stored').value) $('f-stored').value = ymd(today()); }
+  if (prev.life) { $('f-life').value = prev.life; $('f-lifeu').value = prev.lifeu || 'a'; setMode('life', true); }
   const own = Array.isArray(prev.alerts); $('f-al-own').checked = own; $('f-al-sec').checked = !own; $('f-alerts').value = own ? prev.alerts.join(', ') : ''; $('f-alerts-l').hidden = !own;
   $('f-meta').textContent = 'Datos copiados de la última vez que registraste "' + prev.name + '". Revisa las fechas.';
   calc();
@@ -587,7 +620,7 @@ async function saveItem(more) {
     }
     const life = Number($('f-life').value);
     const row = {name, section_id: $('f-sec').value, zone: $('f-zone').value, qty: Math.max(0, Number($('f-qty').value) || 0), unit: $('f-unit').value,
-      made: $('f-made').value || null, exp: $('f-exp').value || null, stored: $('f-stored').value || null,
+      made: $('f-made').value || null, exp: dateMode === 'exp' ? ($('f-exp').value || null) : null, stored: $('f-stored').value || null,
       life: life > 0 ? Math.round(life) : null, life_unit: $('f-lifeu').value,
       alerts: $('f-al-own').checked ? parseAlerts($('f-alerts').value) : null, photo: photoPath || null, notes: $('f-notes').value.trim(), ...stamp()};
     const id = editing?.id || newId();
