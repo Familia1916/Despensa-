@@ -4,7 +4,8 @@ const C = window.APP_CONFIG || {};
 const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DEF = [30, 7];
-const CACHE_KEY = 'despensa-cache-v1';
+const CACHE_KEY = 'despensa-cache-v1';  // copia antigua (sin hogar); la nueva va por hogar
+const cacheKey = () => 'despensa-cache-v2-' + (home?.id || '');
 
 let sb = null, me = null, home = null, lastAct = null, lastBy = null, myName = '', offline = false, sections = [], items = [], cur = 'all', loaded = false;
 let editing = null, editingSec = null, photoPath = null, photoFile = null;
@@ -74,7 +75,7 @@ function rowHTML(it, showSec) {
   const st = status(it), sec = secOf(it);
   const src = it.photo && urls[it.photo];
   const img = src ? `<img src="${esc(src)}" alt="" loading="lazy">` : esc((it.name||'?').trim().charAt(0).toUpperCase());
-  const where = [showSec && sec ? sec.name : '', it.zone].filter(Boolean).join(' · ');
+  const where = showSec ? [sec?.name, it.zone].filter(Boolean).join(' · ') : '';   // en el inventario el cajón ya va como título
   let when;
   if (st.k === 'out') when = 'Agotado';
   else if (st.k === 'none') when = 'Sin fecha de vencimiento';
@@ -87,12 +88,15 @@ function rowHTML(it, showSec) {
 }
 const sortedSecs = () => [...sections].sort((a,b) => (a.order??0)-(b.order??0) || byName(a,b));
 
-function render() {
+// Dibuja como máximo una vez por cuadro aunque lleguen varios cambios juntos
+let rafId = 0;
+function render() { if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; draw(); }); }
+function draw() {
   let nb = 0, nw = 0, live = 0; const rev = [];
   for (const it of items) { const st = status(it); if (st.k !== 'out') live++; if (st.k === 'bad') { nb++; rev.push([it,st]); } else if (st.k === 'warn') { nw++; rev.push([it,st]); } }
   $('n-bad').textContent = loaded ? nb : '–'; $('n-warn').textContent = loaded ? nw : '–'; $('n-all').textContent = loaded ? live : '–';
   rev.sort((a,b) => a[1].n - b[1].n);
-  renderDue(); renderShop();
+  if (tab === 'due') renderDue(); else if (tab === 'shop') renderShop();   // solo la pestaña que se ve
   const urgent = nb + nw, out = items.filter(it => Number(it.qty) <= 0).length;
   $('dot-due').hidden = !loaded || !urgent; $('dot-due').textContent = urgent;
   $('dot-shop').hidden = !loaded || !out; $('dot-shop').textContent = out;
@@ -104,7 +108,7 @@ function render() {
     secs.map(s => { const c = cnt(s.id); return `<button class="chip" data-sec="${esc(s.id)}" aria-pressed="${cur===s.id}">${esc(s.name)}${c ? `<span class="dot">${c}</span>` : ''}</button>`; }).join('') +
     '<button class="chip add" data-sec="new">+ Sección</button>';
   $('edit-sec').hidden = !(cur !== 'all' && sections.some(s => s.id === cur));
-  if (!loaded) return;
+  if (!loaded || tab !== 'inv') return;
 
   if (!sections.length && !items.length) {
     $('main').innerHTML = `<div class="card"><h2>Empecemos</h2><p>Crea tus secciones: refrigerador, congeladoras, despensa, frutero… Después puedes cambiarles el nombre, agregar cajones y ajustar los avisos.</p><div class="btns"><button class="btn" id="seed">Crear secciones sugeridas</button><button class="btn alt" data-sec="new">Crear una a mano</button></div></div>`;
@@ -114,10 +118,10 @@ function render() {
   // Al buscar se busca en TODAS las secciones, aunque haya una elegida
   const list = items.filter(it => (q || cur === 'all' || it.section === cur) && (!q || norm(it.name).includes(q) || norm(it.notes).includes(q) || norm(it.zone).includes(q)));
   const showSecs = (cur === 'all' || q) ? secs.concat(items.some(it => !secOf(it)) ? [{id:'__none', name:'Sin sección', zones:[]}] : []) : secs.filter(s => s.id === cur);
-  let html = '';
+  let html = ''; const empties = [];
   for (const s of showSecs) {
     const inSec = list.filter(it => s.id === '__none' ? !secOf(it) : it.section === s.id);
-    if (!inSec.length && q) continue;
+    if (!inSec.length && (q || cur === 'all')) { if (!q && s.id !== '__none') empties.push(s.name); continue; }
     const al = s.alerts?.length ? 'Avisos: ' + s.alerts.join(' y ') + ' días antes' : 'Sin avisos';
     html += `<div class="sechead"><h2>${esc(s.name)}</h2><small>${inSec.length} ${inSec.length === 1 ? "producto" : "productos"}${s.id !== '__none' ? ' · ' + esc(al) : ''}</small></div>`;
     if (!inSec.length) { html += '<p class="sub">Nada registrado aquí todavía.</p>'; continue; }
@@ -130,6 +134,7 @@ function render() {
       html += '<div class="list">' + g.sort(sortMode === 'exp' ? byExp : byName).map(it => rowHTML(it, false)).join('') + '</div>';
     }
   }
+  if (empties.length) html += `<p class="empties">Sin productos: ${esc(empties.join(', '))}. Elige una sección arriba para agregarle productos.</p>`;
   $('main').innerHTML = html || '<p class="sub" style="margin-top:16px">No hay productos que coincidan.</p>';
 }
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -166,7 +171,7 @@ function setTab(t) {
   for (const [k, id] of [['inv', 'pane-inv'], ['due', 'pane-due'], ['shop', 'pane-shop']]) $(id).hidden = k !== t;
   document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
   try { history.replaceState(null, '', t === 'inv' ? location.pathname + location.search : '#' + ({due: 'vencer', shop: 'compras'})[t]); } catch (e) {}
-  scrollTo(0, 0);
+  scrollTo(0, 0); render();
 }
 
 // ---------- datos ----------
@@ -181,9 +186,32 @@ async function load() {
   lastBy = h?.data?.last_by || null;
   offline = false;
   sections = s.data.map(fromSec); items = i.data.map(fromItem); loaded = true;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({sections, items, at: Date.now()})); } catch (e) {}
+  saveCache();
   setNote();
-  render(); signPhotos();
+  render(); signPhotos(); fillNames();
+}
+let cacheT = null;
+function saveCache() { clearTimeout(cacheT); cacheT = setTimeout(() => { try { localStorage.setItem(cacheKey(), JSON.stringify({sections, items, lastAct, lastBy, at: Date.now()})); } catch (e) {} }, 500); }
+function readCache() { try { return JSON.parse(localStorage.getItem(cacheKey())); } catch (e) { return null; } }
+// Sugerencias de nombres ya usados al escribir un producto nuevo
+function fillNames() {
+  const names = [...new Set(items.map(it => (it.name || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  $('names').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+}
+// Cambios en vivo: se aplica solo la fila que cambió, sin volver a descargar todo
+function applyChange(kind, p) {
+  const list = kind === 'items' ? items : sections, conv = kind === 'items' ? fromItem : fromSec;
+  if (p.eventType === 'DELETE') {
+    const id = p.old?.id; if (!id) return scheduleLoad();
+    const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1);
+  } else if (p.new?.id) {
+    if (pending[p.new.id] > 0) return;
+    const row = conv(p.new), i = list.findIndex(x => x.id === row.id);
+    if (i >= 0) list[i] = row; else list.push(row);
+    if (kind === 'items') { lastAct = new Date(); lastBy = p.new.updated_by || lastBy; if (row.photo && !urls[row.photo]) signPhotos(); }
+  } else return scheduleLoad();
+  if (kind === 'items' && p.eventType === 'DELETE') lastAct = new Date();
+  setNote(); saveCache(); fillNames(); render();
 }
 function ago(t) {
   const m = (Date.now() - t) / 60000;
@@ -214,12 +242,15 @@ let reloadT = null;
 const scheduleLoad = () => { clearTimeout(reloadT); reloadT = setTimeout(() => load().catch(showLoadErr), 300); };
 function showLoadErr(e) {
   if (!loaded) {
-    try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) { offline = true; sections = c.sections; items = c.items; loaded = true; render(); $('note').textContent = 'Sin conexión: mostrando lo guardado el ' + new Date(c.at).toLocaleString('es-CL') + '. Los cambios no se guardarán hasta que vuelva la conexión.'; return; } } catch (x) {}
+    try { const c = readCache() || JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) { offline = true; sections = c.sections; items = c.items; loaded = true; render(); $('note').textContent = 'Sin conexión: mostrando lo guardado el ' + new Date(c.at).toLocaleString('es-CL') + '. Los cambios no se guardarán hasta que vuelva la conexión.'; return; } } catch (x) {}
   }
   $('note').textContent = 'No se pudo cargar: ' + (e?.message || e);
 }
+const pending = {};   // escrituras en curso por producto: mientras haya, se ignora el eco en vivo
 function queue(id, fn) {
+  pending[id] = (pending[id] || 0) + 1;
   chain[id] = (chain[id] || Promise.resolve()).then(fn).then(r => { if (r?.error) throw r.error; return r; });
+  chain[id].finally(() => { pending[id]--; }).catch(() => {});
   chain[id].catch(e => { $('note').textContent = 'No se pudo guardar: ' + (e.message || e); scheduleLoad(); });
   return chain[id];
 }
@@ -262,12 +293,18 @@ function openApp() {
   if (opened) return; opened = true;
   $('app').hidden = false;
   setTab(location.hash === '#vencer' ? 'due' : location.hash === '#compras' ? 'shop' : 'inv');
+  // Arranque instantáneo: muestra lo último guardado en el celular mientras llega lo nuevo
+  const c = readCache();
+  if (c?.items) {
+    sections = c.sections || []; items = c.items; lastAct = c.lastAct ? new Date(c.lastAct) : null; lastBy = c.lastBy || null;
+    loaded = true; fillNames(); signPhotos(); $('note').textContent = 'Actualizando…';
+  }
   render();
   load().catch(showLoadErr);
   sb.channel('despensa')
-    .on('postgres_changes', {event:'*', schema:'public', table:'items'}, scheduleLoad)
-    .on('postgres_changes', {event:'*', schema:'public', table:'sections'}, scheduleLoad)
-    .subscribe();
+    .on('postgres_changes', {event:'*', schema:'public', table:'items'}, p => applyChange('items', p))
+    .on('postgres_changes', {event:'*', schema:'public', table:'sections'}, p => applyChange('sections', p))
+    .subscribe(st => { if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') scheduleLoad(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLoad(); });
   setInterval(render, 60*60*1000); // los "faltan N días" cambian a medianoche
   setInterval(setNote, 60*1000);
@@ -411,6 +448,19 @@ $('q-life').addEventListener('click', e => {
   calc();
 });
 $('f-today').addEventListener('click', () => { $('f-stored').value = ymd(today()); calc(); });
+// Al elegir un nombre ya conocido, copia sección, cajón, unidad, duración y avisos del último igual
+$('f-name').addEventListener('input', () => {
+  if (editing) return;
+  const n = norm($('f-name').value.trim()); if (!n) return;
+  const prev = items.filter(it => norm(it.name) === n).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
+  if (!prev) return;
+  if (prev.section && sections.some(x => x.id === prev.section)) { $('f-sec').value = prev.section; fillZones(prev.section, prev.zone); secAlertText(); }
+  $('f-unit').value = prev.unit || 'unid.';
+  if (prev.life) { $('f-life').value = prev.life; $('f-lifeu').value = prev.lifeu || 'a'; if (!$('f-stored').value) $('f-stored').value = ymd(today()); }
+  const own = Array.isArray(prev.alerts); $('f-al-own').checked = own; $('f-al-sec').checked = !own; $('f-alerts').value = own ? prev.alerts.join(', ') : ''; $('f-alerts-l').hidden = !own;
+  $('f-meta').textContent = 'Datos copiados de la última vez que registraste "' + prev.name + '". Revisa las fechas.';
+  calc();
+});
 for (const i of ['f-exp','f-stored','f-life','f-lifeu']) $(i).addEventListener('input', calc);
 for (const i of ['f-al-sec','f-al-own']) $(i).addEventListener('change', () => { $('f-alerts-l').hidden = !$('f-al-own').checked; });
 $('f-photo').addEventListener('change', () => { const f = $('f-photo').files[0]; if (!f) return; photoFile = f; showPrev(URL.createObjectURL(f)); });

@@ -24,7 +24,14 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 - **Por vencer:** lo que vence en los próximos 2 meses, agrupado en vencidos, esta semana, este mes y próximos 2 meses.
 - **Compras:** lo que llegó a cantidad 0. "Lo compré" lo repone con fechas nuevas y "Copiar lista" la deja lista para pegar en WhatsApp.
 - **Carga rápida:** botones de vencimiento ("En 1 semana", "En 1 mes"…), duraciones según el alimento para lo congelado, y "Guardar y otro" para cargar varios productos seguidos.
+- **Sugerencias:** al escribir el nombre de algo que ya registraron antes, la app copia sección, cajón, unidad, duración y avisos.
 - **Deshacer:** al eliminar algo o dejarlo en 0 aparece un aviso para deshacer durante 7 segundos.
+
+## Rendimiento
+
+- Al abrir, muestra al instante la última copia guardada en el celular y la actualiza apenas responde internet.
+- Los cambios de otros celulares llegan uno por uno, sin volver a descargar todo el inventario.
+- La librería de Supabase va incluida en `lib/` y queda guardada en el celular después de la primera visita.
 
 ## Avisos
 

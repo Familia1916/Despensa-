@@ -13,6 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Despensa">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://azbnruxfsuzwpkcytqku.supabase.co" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -26,16 +27,16 @@ button{cursor:pointer}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-header{background:var(--main);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 0 18px}
+header{background:var(--main);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 0 14px}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-header h1{font-size:clamp(32px,7vw,46px);line-height:1.05;margin:0 0 14px;font-weight:800}
+header h1{font-size:clamp(28px,6vw,40px);line-height:1.05;margin:0 0 10px;font-weight:800}
 .gear{width:44px;height:44px;border-radius:12px;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px}
 .stats{display:flex;gap:10px;flex-wrap:wrap}
-.stat{background:rgba(255,255,255,.12);border-radius:14px;padding:10px 14px;flex:1 1 90px}
-.stat b{display:block;font-size:30px;line-height:1.1}
-.stat span{font-size:14px;opacity:.9}
+.stat{background:rgba(255,255,255,.12);border-radius:14px;padding:8px 12px;flex:1 1 90px}
+.stat b{display:block;font-size:26px;line-height:1.1}
+.stat span{font-size:13px;opacity:.9}
 .stat.bad b{color:#ffb3a8}.stat.warn b{color:#ffd57a}
-#note{margin:12px 0 0;font-size:14px;opacity:.9;min-height:1em}
+#note{margin:10px 0 0;font-size:13px;opacity:.9;min-height:1em}
 
 section.rev{padding-top:18px;padding-bottom:4px}
 h2{font-size:20px;margin:0 0 10px}
@@ -63,6 +64,7 @@ h2{font-size:20px;margin:0 0 10px}
 .tools{display:flex;gap:8px;margin-top:6px}
 #q{flex:1;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg);font-size:16px}
 .ghost{min-height:44px;border:1px solid var(--line);border-radius:12px;background:none;padding:0 14px;font-weight:600}
+.empties{margin:18px 0 0;font-size:14px;color:var(--mut)}
 .zone{margin:18px 0 8px;font-size:15px;font-weight:800;color:var(--mut)}
 .sechead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:16px;flex-wrap:wrap}
 .sechead h2{margin:0}
@@ -209,7 +211,8 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 <form id="f-item" novalidate>
   <h2 id="fi-title">Agregar producto</h2>
   <p class="hint" id="f-meta" style="margin:-8px 0 0"></p>
-  <label>Nombre<input id="f-name" placeholder="Ej.: Porotos, frutillas congeladas"></label>
+  <label>Nombre<input id="f-name" list="names" autocomplete="off" placeholder="Ej.: Porotos, frutillas congeladas"></label>
+  <datalist id="names"></datalist>
   <div class="two">
     <label>Sección<select id="f-sec"></select></label>
     <label>Cajón o lugar<select id="f-zone"></select></label>
@@ -323,8 +326,8 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 </form>
 </dialog>
 
-<script src="config.js?v=6"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=6"></script>
+<script src="config.js?v=7" defer></script>
+<script src="lib/supabase.js?v=2.119.2" defer></script>
+<script src="app.js?v=7" defer></script>
 </body>
 </html>
