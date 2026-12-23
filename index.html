@@ -126,8 +126,13 @@ p.stock{margin:8px 2px 0;font-size:13.5px}
 .sug button small{font-weight:700;margin-inline-start:4px}
 .manual input{width:24px;height:24px;margin:0;accent-color:var(--main)}
 .manual.done b{text-decoration:line-through;color:var(--mut)}
-.addrow{display:flex;flex-direction:row;gap:8px;margin-top:14px;padding:0}
-.addrow input{flex:1}
+.addrow{display:flex;flex-direction:row;flex-wrap:wrap;gap:8px;margin-top:10px;padding:0}
+.addrow #shop-new{flex:1 1 100%}
+.addrow #shop-brand{flex:1 1 0}
+.storebar{flex-direction:row;align-items:center;gap:10px;margin-top:6px;font-weight:700}
+.storebar select{flex:1}
+.brand{font-weight:500;color:var(--mut);font-size:.92em}
+.tag{display:inline-block;font-size:11.5px;font-weight:700;background:var(--soft);color:var(--hi);border-radius:999px;padding:1px 8px;margin-inline-start:6px;vertical-align:1px}
 
 /* ---------- diálogos: hoja inferior en el celular ---------- */
 dialog{border:0;border-radius:22px;padding:0;width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 20px);background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
@@ -248,8 +253,18 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 
 <section id="pane-shop" class="wrap pane" hidden aria-label="Compras">
   <div class="sechead"><h2>Lista de compras</h2><button class="mini" id="shop-copy">Copiar lista</button></div>
+  <label class="storebar">Voy a
+    <select id="shop-store" aria-label="Supermercado">
+      <option value="">Cualquier supermercado</option>
+      <option>Líder</option><option>Express de Líder</option><option>Acuenta</option><option>Jumbo</option><option>Santa Isabel</option><option>Tottus</option>
+      <option>Unimarc</option><option>Mayorista 10</option><option>Alvi</option><option>Super 10</option><option>Montserrat</option><option>Feria</option><option>Almacén</option>
+      <option value="__otro">Otro…</option>
+    </select>
+  </label>
+  <input id="shop-store-other" hidden placeholder="Nombre del supermercado" aria-label="Otro supermercado" style="margin-top:8px">
   <form class="addrow" id="f-shop" novalidate>
-    <input id="shop-new" list="names" placeholder="Agregar: tomates, pan, detergente…" aria-label="Agregar a la lista" autocomplete="off">
+    <input id="shop-new" list="names" placeholder="Producto: arroz, tallarines…" aria-label="Producto para la lista" autocomplete="off">
+    <input id="shop-brand" list="brands" placeholder="Marca (opcional)" aria-label="Marca, opcional" autocomplete="off">
     <button class="btn">Agregar</button>
   </form>
   <p class="stock" id="shop-hint" hidden></p>
@@ -280,7 +295,8 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
     <div class="quick"><button type="button" data-ok="3">+3 días</button><button type="button" data-ok="7">+1 semana</button><button type="button" data-ok="14">+2 semanas</button></div>
   </div>
   <label>Nombre<input id="f-name" list="names" autocomplete="off" placeholder="Ej.: Porotos, frutillas congeladas"></label>
-  <datalist id="names"></datalist>
+  <label>Marca <small>opcional</small><input id="f-brand" list="brands" autocomplete="off" placeholder="Ej.: Tucapel, Carozzi"></label>
+  <datalist id="names"></datalist><datalist id="brands"></datalist>
   <div class="two">
     <label>Sección<select id="f-sec"></select></label>
     <label>Cajón o lugar<select id="f-zone"></select></label>
@@ -438,8 +454,8 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 </form>
 </dialog>
 
-<script src="config.js?v=12" defer></script>
+<script src="config.js?v=13" defer></script>
 <script src="lib/supabase.js?v=2.119.2" defer></script>
-<script src="app.js?v=12" defer></script>
+<script src="app.js?v=13" defer></script>
 </body>
 </html>
