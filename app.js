@@ -239,6 +239,7 @@ function setTab(t) {
   document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
   try { history.replaceState(null, '', t === 'inv' ? location.pathname + location.search : '#' + ({due: 'vencer', shop: 'compras'})[t]); } catch (e) {}
   scrollTo(0, 0); render();
+  if (t === 'shop') { loadCatalog(); if (STORE_DATA[store]) loadStores(); }
 }
 
 // ---------- datos ----------
@@ -278,16 +279,36 @@ function loadCatalog() {
   }).catch(() => { catLoading = null; });
   return catLoading;
 }
+// Productos vistos en la página de cada supermercado (stores.json, se descarga solo al usarlo)
+let stores = null, storesLoading = null;
+const STORE_DATA = {'Jumbo': 'Jumbo', 'Líder': 'Líder', 'Express de Líder': 'Líder'};
+function loadStores() {
+  if (stores || storesLoading) return storesLoading;
+  storesLoading = fetch('stores.json?v=1').then(r => r.json()).then(d => { stores = d; showStore(); fillShopNames(); }).catch(() => { storesLoading = null; });
+  return storesLoading;
+}
+const storeList = s => (stores && STORE_DATA[s] && stores.s[STORE_DATA[s]]) || [];
+const allStoreProducts = () => stores ? Object.values(stores.s).flat() : [];
+const SEP = ' · ', MES = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sept.', 'oct.', 'nov.', 'dic.'];
+function fillShopNames() {
+  const own = storeList(store).map(p => p[0] + SEP + p[1]);
+  const mine = items.map(it => (it.name || '').trim()).filter(Boolean);
+  const rest = [...new Set([...mine, ...catalogNames()])].sort((a, b) => a.localeCompare(b, 'es'));
+  $('shopnames').innerHTML = [...own, ...rest].map(n => `<option value="${esc(n)}">`).join('');
+}
+// "Leche Entera · Colun" → nombre y marca por separado
+function splitPick(v) { const i = v.lastIndexOf(SEP); return i > 0 ? [v.slice(0, i).trim(), v.slice(i + SEP.length).trim()] : [v, '']; }
 function catalogNames() { return catalog ? Object.values(catalog.cats).flatMap(v => v.p) : []; }
 function categoryFor(name) {
   const n = norm(name).trim(); if (!n || !catalog) return null;
   if (catOf.has(n)) return catOf.get(n);
   for (const [k, c] of catOf) if (k.startsWith(n) || n.startsWith(k) || sameThing(k, n)) return c;
-  return null;
+  const sp = allStoreProducts().find(p => norm(p[0]) === n);
+  return sp ? sp[2] : null;
 }
 // Sección probable según la categoría del catálogo (solo si el producto es nuevo para ti)
 const SEC_HINT = {'Carnes': ['congel', 'refri'], 'Pescados y mariscos': ['congel', 'refri'], 'Congelados': ['congel'], 'Lácteos y huevos': ['refri'],
-  'Fiambres': ['refri', 'conserv'], 'Frutas': ['fruta', 'verdura'], 'Verduras': ['verdura', 'fruta'], 'Bebidas': ['conserv', 'despensa'], 'Panadería': ['despensa']};
+  'Fiambres': ['refri', 'conserv'], 'Frutas': ['fruta', 'verdura'], 'Frutas y verduras': ['verdura', 'fruta'], 'Verduras': ['verdura', 'fruta'], 'Bebidas': ['conserv', 'despensa'], 'Panadería': ['despensa']};
 function guessSection(name) {
   const c = categoryFor(name); if (!c) return null;
   const keys = SEC_HINT[c] || ['despensa'];
@@ -303,13 +324,16 @@ function guessSection(name) {
 function fillBrands(name) {
   const c = categoryFor(name);
   const used = items.filter(it => it.brand && (!name || sameThing(it.name, name))).map(it => it.brand);
-  const list = [...new Set([...used, ...(c ? catalog.cats[c].b : [])])];
+  const n = norm(name || '').trim();
+  const fromStore = n.length < 2 ? [] : [...storeList(store), ...allStoreProducts()].filter(p => norm(p[0]).includes(n) || sameThing(p[0], name)).map(p => p[1]);
+  const list = [...new Set([...used, ...fromStore, ...(c && catalog.cats[c] ? catalog.cats[c].b : [])])];
   $('brands').innerHTML = list.map(b => `<option value="${esc(b)}">`).join('');
 }
 function fillNames() {
   const mine = items.map(it => (it.name || '').trim()).filter(Boolean);
   const names = [...new Set([...mine, ...catalogNames()])].sort((a, b) => a.localeCompare(b, 'es'));
   $('names').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+  fillShopNames();
 }
 // Cambios en vivo: se aplica solo la fila que cambió, sin volver a descargar todo
 function applyChange(kind, p) {
@@ -842,11 +866,15 @@ function showStore() {
   const sel = $('shop-store'), known = [...sel.options].some(o => o.value === store || o.text === store);
   if (store && !known) { const o = document.createElement('option'); o.textContent = store; sel.insertBefore(o, sel.lastElementChild); }
   sel.value = store; $('shop-store-other').hidden = true;
+  const n = storeList(store).length, src = $('shop-src');
+  src.hidden = !n;
+  if (n) src.textContent = `${n} productos de ${STORE_DATA[store]} (vistos en su página, ${MES[+stores.upd.slice(5, 7) - 1]} ${stores.upd.slice(0, 4)}). Elige uno y se pone la marca.`;
 }
 $('shop-store').addEventListener('change', () => {
   const v = $('shop-store').value;
   if (v === '__otro') { $('shop-store-other').hidden = false; $('shop-store-other').focus(); return; }
-  store = v; try { localStorage.setItem(storeKey(), store); } catch (e) {} render();
+  store = v; try { localStorage.setItem(storeKey(), store); } catch (e) {}
+  if (STORE_DATA[store]) loadStores(); showStore(); fillShopNames(); render();
 });
 $('shop-store-other').addEventListener('change', () => {
   const v = $('shop-store-other').value.trim().slice(0, 40); if (!v) return;
@@ -860,16 +888,18 @@ function addToList(name, brand) {
   shopping.push(row); render(); saveCache();
   write({t: 'shopping', k: 'insert', id: row.id, row: {id: row.id, name, brand, store: row.store, created_by: row.created_by}});
 }
-$('shop-new').addEventListener('focus', loadCatalog);
+$('shop-new').addEventListener('focus', () => { loadCatalog(); if (STORE_DATA[store]) loadStores(); });
 $('shop-new').addEventListener('input', () => {
-  const v = $('shop-new').value.trim();
+  let v = $('shop-new').value.trim();
+  if (v.includes(SEP)) { const [n, b] = splitPick(v); $('shop-new').value = v = n; if (!$('shop-brand').value) $('shop-brand').value = b; }
   $('shop-hint').hidden = v.length < 2; if (v.length >= 2) $('shop-hint').innerHTML = stockHTML(v);
   fillBrands(v);
 });
 let shopFrom = null;   // entrada de la lista que se está guardando en el inventario
 $('f-shop').addEventListener('submit', e => {
   e.preventDefault();
-  addToList($('shop-new').value, $('shop-brand').value); $('shop-new').value = ''; $('shop-brand').value = ''; $('shop-hint').hidden = true; $('shop-new').focus();
+  const [pn, pb] = splitPick($('shop-new').value.trim());
+  addToList(pn, $('shop-brand').value || pb); $('shop-new').value = ''; $('shop-brand').value = ''; $('shop-hint').hidden = true; $('shop-new').focus();
 });
 $('pane-shop').addEventListener('change', e => {
   const l = e.target.closest('[data-sid]'); if (!l || e.target.type !== 'checkbox') return;

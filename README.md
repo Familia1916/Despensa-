@@ -61,3 +61,11 @@ App web instalable para llevar el inventario de la cocina en familia: refrigerad
 | `supabase/schema.sql` | Tablas, permisos y bucket de fotos |
 | `supabase/functions/avisos/index.ts` | Envío de avisos push |
 | Cron `avisos-despensa` (en Supabase) | Llama a la función todos los días a las 22:00 UTC |
+
+## Productos por supermercado
+
+`stores.json` (generado con `tools/make_stores.py`) guarda productos y marcas vistos en la página pública de cada supermercado. Al elegir "Voy a Jumbo" o "Voy a Líder" en Compras, esos productos salen primero al escribir y, al elegir uno, se completa la marca. Es una muestra, no el surtido completo, y se desactualiza: para actualizarla se edita el script y se vuelve a generar.
+
+- Jumbo: unos 426 productos de lácteos, congelados, carnes, pescados, fiambres y quesos, despensa, frutas y verduras, panadería, bebidas, snacks, limpieza, higiene y mascotas.
+- Líder (también para Express de Líder): pocos productos, porque su página bloquea la lectura automática. Solo se usó lo visible en resultados de búsqueda.
+- Santa Isabel, Tottus, Unimarc y otros: sin datos propios todavía. Usan el catálogo general.

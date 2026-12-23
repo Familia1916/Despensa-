@@ -262,8 +262,9 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
     </select>
   </label>
   <input id="shop-store-other" hidden placeholder="Nombre del supermercado" aria-label="Otro supermercado" style="margin-top:8px">
+  <p class="hint" id="shop-src" hidden style="margin:6px 2px 0"></p>
   <form class="addrow" id="f-shop" novalidate>
-    <input id="shop-new" list="names" placeholder="Producto: arroz, tallarines…" aria-label="Producto para la lista" autocomplete="off">
+    <input id="shop-new" list="shopnames" placeholder="Producto: arroz, tallarines…" aria-label="Producto para la lista" autocomplete="off">
     <input id="shop-brand" list="brands" placeholder="Marca (opcional)" aria-label="Marca, opcional" autocomplete="off">
     <button class="btn">Agregar</button>
   </form>
@@ -296,7 +297,7 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
   </div>
   <label>Nombre<input id="f-name" list="names" autocomplete="off" placeholder="Ej.: Porotos, frutillas congeladas"></label>
   <label>Marca <small>opcional</small><input id="f-brand" list="brands" autocomplete="off" placeholder="Ej.: Tucapel, Carozzi"></label>
-  <datalist id="names"></datalist><datalist id="brands"></datalist>
+  <datalist id="names"></datalist><datalist id="shopnames"></datalist><datalist id="brands"></datalist>
   <div class="two">
     <label>Sección<select id="f-sec"></select></label>
     <label>Cajón o lugar<select id="f-zone"></select></label>
@@ -454,8 +455,8 @@ details.more > div{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 </form>
 </dialog>
 
-<script src="config.js?v=13" defer></script>
+<script src="config.js?v=14" defer></script>
 <script src="lib/supabase.js?v=2.119.2" defer></script>
-<script src="app.js?v=13" defer></script>
+<script src="app.js?v=14" defer></script>
 </body>
 </html>
